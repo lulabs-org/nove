@@ -59,31 +59,32 @@ describe('DrivePage name validation', () => {
     vi.mocked(driveApi.createFolder).mockResolvedValue(folder);
   });
 
-  it.each(['', '   '])(
-    'shows the inline folder-name error for %j and allows a retry',
-    async (value) => {
-      render(<DrivePage />);
-      await screen.findByText(folder.name);
-      fireEvent.click(screen.getByRole('button', { name: /新建文件夹/ }));
+  it('disables creation for a blank name without marking the input invalid', async () => {
+    render(<DrivePage />);
+    await screen.findByText(folder.name);
+    fireEvent.click(screen.getByRole('button', { name: /新建文件夹/ }));
 
-      const dialog = await screen.findByRole('dialog');
-      const input = within(dialog).getByRole('textbox', { name: /文件夹名称/ });
-      fireEvent.change(input, { target: { value } });
-      fireEvent.click(within(dialog).getByRole('button', { name: /确\s*定/ }));
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('textbox', { name: '文件夹名称' });
+    const submit = within(dialog).getByRole('button', { name: /新\s*建/ });
+    expect(submit).toBeDisabled();
 
-      expect(await within(dialog).findByText('请输入文件夹名称')).toBeInTheDocument();
-      expect(dialog).toBeVisible();
-      expect(driveApi.createFolder).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '  新文件夹  ' } });
+    expect(submit).toBeEnabled();
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(submit).toBeDisabled();
+    expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).queryByText('请输入文件夹名称')).not.toBeInTheDocument();
+    expect(driveApi.createFolder).not.toHaveBeenCalled();
 
-      fireEvent.change(input, { target: { value: '  新文件夹  ' } });
-      fireEvent.click(within(dialog).getByRole('button', { name: /确\s*定/ }));
+    fireEvent.change(input, { target: { value: '  新文件夹  ' } });
+    fireEvent.click(submit);
 
-      await waitFor(() =>
-        expect(driveApi.createFolder).toHaveBeenCalledWith(space.id, null, '新文件夹')
-      );
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    }
-  );
+    await waitFor(() =>
+      expect(driveApi.createFolder).toHaveBeenCalledWith(space.id, null, '新文件夹')
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
 
   it('rejects a blank folder rename without sending a request', async () => {
     render(<DrivePage />);

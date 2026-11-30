@@ -97,8 +97,10 @@ export function DrivePage() {
   const [grantNode, setGrantNode] = useState<DriveNode | null>(null);
   const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
   const [savingName, setSavingName] = useState(false);
+  const [canCreateFolder, setCanCreateFolder] = useState(false);
 
   const parentId = path.at(-1)?.id ?? null;
+  const isCreatingFolder = nameDialog?.kind === 'create';
   const nameLabel =
     nameDialog?.kind === 'rename' && nameDialog.node.type === 'FILE' ? '文件名称' : '文件夹名称';
 
@@ -141,6 +143,7 @@ export function DrivePage() {
       message.warning('请先选择云盘空间');
       return;
     }
+    setCanCreateFolder(false);
     setNameDialog({ kind: 'create', spaceId, parentId });
   };
 
@@ -149,15 +152,16 @@ export function DrivePage() {
   };
 
   const saveName = async ({ name }: { name: string }) => {
-    if (!nameDialog || savingName) return;
+    const trimmedName = name?.trim();
+    if (!nameDialog || savingName || !trimmedName) return;
 
     setSavingName(true);
     try {
       if (nameDialog.kind === 'create') {
-        await driveApi.createFolder(nameDialog.spaceId, nameDialog.parentId, name.trim());
+        await driveApi.createFolder(nameDialog.spaceId, nameDialog.parentId, trimmedName);
         message.success('文件夹已创建');
       } else {
-        await driveApi.rename(nameDialog.node.id, name.trim());
+        await driveApi.rename(nameDialog.node.id, trimmedName);
         message.success('重命名成功');
       }
       setNameDialog(null);
@@ -531,25 +535,38 @@ export function DrivePage() {
       {nameDialog && (
         <Modal
           open
-          title={nameDialog.kind === 'create' ? '新建文件夹' : '重命名'}
-          okText="确定"
+          title={isCreatingFolder ? '新建文件夹' : '重命名'}
+          okText={isCreatingFolder ? '新建' : '确定'}
           cancelText="取消"
           confirmLoading={savingName}
-          okButtonProps={{ htmlType: 'submit', form: 'drive-node-name-form' }}
+          okButtonProps={{
+            htmlType: 'submit',
+            form: 'drive-node-name-form',
+            disabled: isCreatingFolder && !canCreateFolder,
+          }}
           onCancel={() => {
             if (!savingName) setNameDialog(null);
           }}
         >
-          <Form
+          <Form<{ name: string }>
             id="drive-node-name-form"
             layout="vertical"
             initialValues={{ name: nameDialog.kind === 'rename' ? nameDialog.node.name : '' }}
+            onValuesChange={
+              isCreatingFolder
+                ? (_, { name }) => setCanCreateFolder(Boolean(name.trim()))
+                : undefined
+            }
             onFinish={saveName}
           >
             <Form.Item
               name="name"
               label={nameLabel}
-              rules={[{ required: true, whitespace: true, message: `请输入${nameLabel}` }]}
+              rules={
+                isCreatingFolder
+                  ? undefined
+                  : [{ required: true, whitespace: true, message: `请输入${nameLabel}` }]
+              }
             >
               <Input autoFocus disabled={savingName} />
             </Form.Item>
