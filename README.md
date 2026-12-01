@@ -1,90 +1,86 @@
-<h1 align="center">Nove API (Core Service)</h1>
+# Nove
 
-<p align="center">
-  <b>Nove 生态系统</b>的核心后端服务。为 <b>Nove Admin (管理后台)</b>、<b>Nove CLI (命令行工具)</b> 以及第三方接入提供坚实可靠的底层 API 支撑。
-</p>
-<p align="center">
-  基于 NestJS 构建，提供企业级多租户架构、OAuth2 授权体系、组织与用户管理、会议记录及智能化统计分析；并具备强大的第三方音视频服务、企业协同办公套件及 AI 大模型能力的深度集成方案。
-</p>
+面向组织数据与 Agent 接入的应用平台：连接会议、协作与交易数据，提供组织与权限管理、会议纪要与追踪报告、项目与文件管理、订单及分润等业务能力，通过 API 和 MCP 向管理后台、CLI 与 Agent 提供访问入口。
 
-<p align="center">
-  <img alt="NestJS" src="https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript">
-  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-6-2D3748?logo=prisma">
-  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql">
-  <img alt="Redis" src="https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis">
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
-</p>
+本仓库采用 **pnpm Workspace + Turborepo** 维护前后端应用与技能。详细的项目设计、开发指南与业务模块说明已收录于 **[Nove 统一文档中心](./docs/)**。
+
+[项目文档](./docs/project/index.md) · [工程指南](./docs/engineering/index.md) · [API 开发](./docs/developer/api/architecture/index.md) · [Admin 开发](./docs/developer/admin/guides/getting-started.md) · [用户指南](./docs/user/index.md)
 
 ---
 
-## ✨ 核心特性
+## 仓库组成
 
-- **🏢 企业级架构**：基于 NestJS 构建，采用模块化设计，内置强大的依赖注入和控制反转机制，保障代码的高可维护性。
-- **🔐 完善的身份认证**：内置 OAuth2 服务端能力，支持多渠道登录、JWT 鉴权及灵活的 API Key 机制。
-- **👥 多租户与权限控制**：支持复杂的组织架构映射，提供细粒度的 RBAC/ABAC 权限管理。
-- **🧩 深度集成能力**：架构设计上充分考虑了外部系统扩展，支持无缝对接各大主流音视频会议平台、企业协同办公软件及领先的 AI 大模型服务。
-- **🚀 高性能与高可用**：采用 PostgreSQL 作为主数据库，结合 Prisma ORM 保证数据访问类型安全；结合 Redis 与 BullMQ 提供强大的异步任务调度与队列处理能力。
+| 工作区             | 目录                                   | 技术栈与说明                                                                    |
+| :----------------- | :------------------------------------- | :------------------------------------------------------------------------------ |
+| **`@nove/api`**    | [`apps/api`](./apps/api)               | NestJS 11、Prisma 7、PostgreSQL、Redis / BullMQ；核心业务 API 与后台服务        |
+| **`@nove/admin`**  | [`apps/admin`](./apps/admin)           | React 19、Vite、Ant Design、TanStack Query；管理后台界面                        |
+| **`@nove/docs`**   | [`docs`](./docs)                       | VitePress；项目级文档、开发指南与架构说明                                       |
+| **`@nove/skills`** | [`packages/skills`](./packages/skills) | Agent 技能与校验工具（安装方式见 [Skills README](./packages/skills/README.md)） |
 
----
+## 快速开始
 
-## 📚 项目文档
+### 运行环境
 
-Nove API 的所有文档（包括架构设计、API 参考、开发指南、第三方集成说明等）已迁移并整合为 [完整的文档站点](./docs)。
+- Node.js 22.12+ (推荐 22.23.1)
+- pnpm 9.15.9
 
-- [**👨‍💻 开发者文档**](./docs/developer/index.md) - 面向开发团队成员，包含环境配置、技术实现细节、架构设计、开发与提交规范等。
-- [**👤 用户文档**](./docs/user/index.md) - 面向系统最终用户与 API 调用方，包含如何使用系统功能、API 接口指引、常见问题等。
-- [**📖 完整文档目录**](./docs/README.md) - 浏览所有文档入口。
-
-> **提示**：您也可以在本地运行以下命令启动文档站点：
-> ```bash
-> cd docs
-> pnpm install
-> pnpm run docs:dev
-> ```
-> 随后访问 `http://localhost:5173` 即可获得最佳的阅读体验。
-
----
-
-## 🚀 快速开始
-
-如果想马上启动后端服务，请参考以下精简步骤。详细步骤请参考 [环境配置与部署指南](./docs/developer/setup/deployment/guide.md)：
-
-### 1. 环境准备
-
-- Node.js 18+
-- pnpm 8+
-- PostgreSQL 14+
-- Redis 6+
-
-### 2. 安装与配置
+### 本地启动
 
 ```bash
 # 1. 安装依赖
-pnpm install
+pnpm install --frozen-lockfile
 
 # 2. 配置环境变量
-cp .env.example .env
-# 请在 .env 中填入 DATABASE_URL, REDIS_HOST 等必要配置
+cp apps/api/.env.example apps/api/.env
+cp apps/admin/.env.example apps/admin/.env.local
 
-# 3. 初始化数据库结构
+# 3. 启动本地基础依赖（PostgreSQL 17 / Redis 8）
+pnpm compose up -d postgres redis
+
+# 4. 生成 Prisma 客户端并初始化数据
 pnpm db:generate
-pnpm db:push
+pnpm prisma migrate deploy
+pnpm db:seed # 仅用于本地开发环境初始化样例数据
+
+# 5. 启动开发服务（同时启动 API 与 Admin）
+pnpm dev
 ```
 
-### 3. 启动服务
+> 💡 **按需单独启动**：`pnpm dev:api`（仅 API）、`pnpm dev:admin`（仅 Admin）、`pnpm docs:dev`（仅文档站）。
 
-```bash
-# 启动开发服务器（支持热重载）
-pnpm start:dev
-```
+### 服务入口
 
-启动成功后可访问以下本地服务：
-- **Swagger API 接口文档**: `http://localhost:3000/api`
-- **GraphQL 调试面板 (Playground)**: `http://localhost:3000/graphql`
+| 服务                  | 默认地址                                                       |
+| :-------------------- | :------------------------------------------------------------- |
+| **Admin 管理后台**    | `http://localhost:5173`                                        |
+| **API 服务**          | `http://localhost:3000`                                        |
+| **Swagger / OpenAPI** | `http://localhost:3000/api` / `http://localhost:3000/api-json` |
+| **统一文档中心**      | `http://localhost:5174`                                        |
 
----
+## 常用命令
 
-## 📄 许可
+| 命令                                | 说明                                                              |
+| :---------------------------------- | :---------------------------------------------------------------- |
+| `pnpm dev`                          | 启动 API 与 Admin 的开发服务；文档站使用 `pnpm docs:dev` 单独启动 |
+| `pnpm build`                        | 编译构建 API、Admin 与文档站                                      |
+| `pnpm generate:api`                 | 后端接口变动后，自动导出 OpenAPI 并生成 Admin 客户端              |
+| `pnpm test`                         | 运行 API 单元测试与 Admin 测试                                    |
+| `pnpm lint`                         | 代码风格与规范检查                                                |
+| `pnpm docs:dev` / `pnpm docs:build` | 文档本地预览与构建检查                                            |
+| `pnpm db:migrate`                   | 创建并应用新的 Prisma 迁移                                        |
 
-本项目采用 [MIT License](./LICENSE) 开源协议。
+完整脚本列表与交付规范请参阅 [工作区脚本说明](./docs/engineering/scripts.md) 与 [契约与交付流程](./docs/engineering/monorepo-delivery.md)。
+
+## 文档导航
+
+详细说明与设计规范请查阅各专题文档：
+
+- **项目与架构**：[项目定位与系统架构](./docs/project/index.md) · [业务模块说明](./docs/developer/api/modules/index.md) · [发展路线图](./docs/roadmap/index.md)
+- **后端开发**：[API 架构设计](./docs/developer/api/architecture/index.md) · [第三方服务集成](./docs/developer/api/integrations/index.md) · [API 部署指南](./docs/developer/api/guides/deployment/guide.md)
+- **前端开发**：[Admin 开发入门](./docs/developer/admin/guides/getting-started.md) · [Admin 部署指南](./docs/developer/admin/guides/deployment.md)
+- **工程协同**：[同仓协作与交付](./docs/engineering/monorepo-delivery.md) · [Git 协作规范](./docs/engineering/git.md) · [文档编写规范](./docs/engineering/documentation.md)
+- **用户手册**：[用户指南与常见问题](./docs/user/index.md)
+
+## 许可证
+
+本项目采用 [MIT License](./LICENSE)。
