@@ -633,7 +633,7 @@ export function RoleManagement() {
           <span className="org-role-member-name">
             <Avatar
               size={32}
-              style={{ backgroundColor: getAvatarColor(record.id) }}
+              style={{ backgroundColor: getAvatarColor(record.userId) }}
               src={displayString(record.avatar) || undefined}
             >
               {getAvatarText(name)}

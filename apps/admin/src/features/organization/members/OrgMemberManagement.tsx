@@ -803,7 +803,7 @@ export function OrgMemberManagement() {
           >
             <Avatar
               size={32}
-              style={{ backgroundColor: getAvatarColor(record.id) }}
+              style={{ backgroundColor: getAvatarColor(record.userId) }}
               src={
                 displayString((record.user?.profile as { avatar?: unknown } | null)?.avatar) ||
                 undefined
@@ -1081,7 +1081,7 @@ export function OrgMemberManagement() {
         <div className="org-member-detail-header">
           <Avatar
             size={56}
-            style={{ backgroundColor: getAvatarColor(detailMember.id) }}
+            style={{ backgroundColor: getAvatarColor(detailMember.userId) }}
             src={
               displayString((detailMember.user?.profile as { avatar?: unknown } | null)?.avatar) ||
               undefined
