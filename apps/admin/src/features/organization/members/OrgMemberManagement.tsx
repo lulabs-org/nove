@@ -1,4 +1,5 @@
 import Alert from 'antd/es/alert';
+import Avatar from 'antd/es/avatar';
 import Button from 'antd/es/button';
 import Checkbox from 'antd/es/checkbox';
 import DatePicker from 'antd/es/date-picker';
@@ -66,7 +67,6 @@ import {
   hasMemberContact,
   type CreateMemberFormValues,
 } from './lib/memberCreation';
-import { PersonAvatar } from '../components/PersonAvatar';
 import './OrgMemberManagement.css';
 
 const { Search } = Input;
@@ -125,6 +125,8 @@ const MEMBER_STATUS_META: Record<MemberStatus, { label: string; color: string }>
   LEFT: { label: '已离职', color: 'default' },
 };
 
+const AVATAR_COLORS = ['#3370ff', '#00a870', '#ff8800', '#7b61ff', '#e65050', '#14a9a0'];
+
 function displayString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : '';
 }
@@ -174,6 +176,17 @@ function getMemberStatusMeta(status?: string) {
       color: 'default',
     }
   );
+}
+
+function getAvatarText(name: string) {
+  const trimmed = name.trim();
+  if (!trimmed) return '?';
+  return trimmed.length > 2 ? trimmed.slice(-2) : trimmed;
+}
+
+function getAvatarColor(seed: string) {
+  const sum = seed.split('').reduce((total, char) => total + char.charCodeAt(0), 0);
+  return AVATAR_COLORS[sum % AVATAR_COLORS.length];
 }
 
 function flattenDepartments(
@@ -546,7 +559,8 @@ export function OrgMemberManagement() {
 
     const department =
       allDepartments.find(
-        (item) => item.name.toLowerCase() === keyword || item.code.toLowerCase() === keyword
+        (item) =>
+          item.name.toLowerCase() === keyword || item.code.toLowerCase() === keyword
       ) ||
       allDepartments.find(
         (item) =>
@@ -787,12 +801,16 @@ export function OrgMemberManagement() {
             className="org-member-name-cell"
             onClick={() => openDetailDrawer(record)}
           >
-            <PersonAvatar
+            <Avatar
               size={32}
-              seed={record.userId}
-              name={name}
-              src={displayString((record.user?.profile as { avatar?: unknown } | null)?.avatar)}
-            />
+              style={{ backgroundColor: getAvatarColor(record.userId) }}
+              src={
+                displayString((record.user?.profile as { avatar?: unknown } | null)?.avatar) ||
+                undefined
+              }
+            >
+              {getAvatarText(name)}
+            </Avatar>
             <span className="org-member-name-text">{name}</span>
           </button>
         );
@@ -1061,12 +1079,16 @@ export function OrgMemberManagement() {
     return (
       <div className="org-member-detail">
         <div className="org-member-detail-header">
-          <PersonAvatar
+          <Avatar
             size={56}
-            seed={detailMember.userId}
-            name={name}
-            src={displayString((detailMember.user?.profile as { avatar?: unknown } | null)?.avatar)}
-          />
+            style={{ backgroundColor: getAvatarColor(detailMember.userId) }}
+            src={
+              displayString((detailMember.user?.profile as { avatar?: unknown } | null)?.avatar) ||
+              undefined
+            }
+          >
+            {getAvatarText(name)}
+          </Avatar>
           <div>
             <div className="org-member-detail-title">
               <Title level={4}>{name}</Title>
