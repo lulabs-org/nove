@@ -1,0 +1,34 @@
+model Memory {
+  id       String         @id @default(cuid())
+  orgId    String         @map("org_id")
+  org      Org            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  targetId String         @map("target_id")
+  target   TrackingTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  topicKey String         @map("topic_key") @db.VarChar(100)
+  category MemoryCategory
+  content  String         @db.Text
+  status   MemoryStatus   @default(ACTIVE)
+
+  /// Keep the source reference independently of the meeting deletion lifecycle.
+  sourceMeetingId String   @map("source_meeting_id")
+  meetingAt       DateTime @map("meeting_at") @db.Timestamptz(6)
+
+  supersededById     String?  @map("superseded_by_id")
+  supersededBy       Memory?  @relation("MemoryEvolution", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersededMemories Memory[] @relation("MemoryEvolution")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, targetId, category, topicKey, sourceMeetingId], map: "uq_memory_meeting_topic")
+  @@index([sourceMeetingId])
+  @@index([supersededById])
+  @@map("memories")
+}
+
+enum MemoryCategory {
+  DECISION
+}
+
+enum MemoryStatus {
+  ACTIVE
+  SUPERSEDED
+}
