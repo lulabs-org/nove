@@ -56,7 +56,8 @@ model TrackingTarget {
   nameSnapshot String @map("name_snapshot") @db.VarChar(100)
   metadata     Json   @default("{}") @db.JsonB
 
-  reports TrackingReport[]
+  reports  TrackingReport[]
+  memories Memory[]
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

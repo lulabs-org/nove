@@ -25,6 +25,7 @@ model Org {
   projects          Project[] // 组织下的项目/实训项目
   systemConfigs     SystemConfig[]
   meetings          Meeting[]
+  memories          Memory[]
   driveSpaces       DriveSpace[]
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)

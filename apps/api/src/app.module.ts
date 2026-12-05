@@ -57,6 +57,7 @@ import { ProductModule } from './product/product.module';
 import { ChannelModule } from './channel/channel.module';
 import { OrderRefundModule } from './order-refund/order-refund.module';
 import { TrackingReportModule } from './tracking-report/tracking-report.module';
+import { MemoryModule } from './memory/memory.module';
 import { OAuthClientAdminModule } from './admin/oauth-client/oauth-client-admin.module';
 import { ProjectModule } from './project/project.module';
 import { ProfitSharingModule } from './profit-sharing/profit-sharing.module';
@@ -146,6 +147,7 @@ import { SkillModule } from './skill/skill.module';
     ChannelModule,
     OrderRefundModule,
     TrackingReportModule,
+    MemoryModule,
     OAuthClientAdminModule,
     ProjectModule,
     ProfitSharingModule,
