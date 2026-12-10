@@ -5,7 +5,9 @@ const AVATAR_COLORS = ['#3370ff', '#00a870', '#ff8800', '#7b61ff', '#e65050', '#
 function getAvatarText(name: string) {
   const trimmed = name.trim();
   if (!trimmed) return '?';
-  return trimmed.length > 2 ? trimmed.slice(-2) : trimmed;
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const characters = Array.from(segmenter.segment(trimmed), ({ segment }) => segment);
+  return characters.length > 2 ? characters.slice(-2).join('') : trimmed;
 }
 
 function getAvatarColor(seed: string) {

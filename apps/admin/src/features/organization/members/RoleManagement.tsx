@@ -1,5 +1,4 @@
 import Alert from 'antd/es/alert';
-import Avatar from 'antd/es/avatar';
 import Button from 'antd/es/button';
 import Card from 'antd/es/card';
 import Checkbox from 'antd/es/checkbox';
@@ -53,6 +52,7 @@ import {
   explainCondition,
   getActionMeta,
 } from '../../governance/permissions/components/dataRuleConstants';
+import { PersonAvatar } from '../../../shared/components/PersonAvatar';
 import './RoleManagement.css';
 
 const { TextArea } = Input;
@@ -121,8 +121,6 @@ const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   user: '用户管理',
 };
 
-const AVATAR_COLORS = ['#3370ff', '#00a870', '#ff8800', '#7b61ff', '#e65050', '#14a9a0'];
-
 function displayString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : '';
 }
@@ -133,17 +131,6 @@ function getMemberName(member: MemberRoleOption) {
 
 function getMemberEmail(member: MemberRoleOption) {
   return displayString(member.email) || '-';
-}
-
-function getAvatarText(name: string) {
-  const trimmed = name.trim();
-  if (!trimmed) return '?';
-  return trimmed.length > 2 ? trimmed.slice(-2) : trimmed;
-}
-
-function getAvatarColor(seed: string) {
-  const sum = seed.split('').reduce((total, char) => total + char.charCodeAt(0), 0);
-  return AVATAR_COLORS[sum % AVATAR_COLORS.length];
 }
 
 function getRoleDescription(role?: Role | null) {
@@ -631,13 +618,7 @@ export function RoleManagement() {
         const name = getMemberName(record);
         return (
           <span className="org-role-member-name">
-            <Avatar
-              size={32}
-              style={{ backgroundColor: getAvatarColor(record.userId) }}
-              src={displayString(record.avatar) || undefined}
-            >
-              {getAvatarText(name)}
-            </Avatar>
+            <PersonAvatar seed={record.userId} name={name} src={displayString(record.avatar)} />
             <span className="org-role-member-name-text">{name}</span>
           </span>
         );

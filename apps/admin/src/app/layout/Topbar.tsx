@@ -21,7 +21,7 @@ import {
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../shared/hooks/useAuth';
-import { PersonAvatar } from '../../features/organization/components/PersonAvatar';
+import { PersonAvatar } from '../../shared/components/PersonAvatar';
 import './Topbar.css';
 
 const { Header } = Layout;
