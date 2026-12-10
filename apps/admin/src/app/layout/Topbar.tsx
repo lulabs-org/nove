@@ -10,7 +10,6 @@
  */
 import Layout from 'antd/es/layout';
 import Dropdown from 'antd/es/dropdown';
-import Avatar from 'antd/es/avatar';
 import Space from 'antd/es/space';
 import Modal from 'antd/es/modal';
 import theme from 'antd/es/theme';
@@ -22,6 +21,7 @@ import {
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../shared/hooks/useAuth';
+import { PersonAvatar } from '../../shared/components/PersonAvatar';
 import './Topbar.css';
 
 const { Header } = Layout;
@@ -105,7 +105,11 @@ export function Topbar({ collapsed, sidebarWidth }: TopbarProps) {
       <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end', padding: '0 24px' }}>
         <Dropdown menu={{ items: menuItems }} placement="bottomRight">
           <Space style={{ cursor: 'pointer' }}>
-            <Avatar src={user?.avatar} icon={<UserOutlined />} />
+            <PersonAvatar
+              seed={user?.id ?? ''}
+              name={user?.name || user?.email}
+              src={user?.avatar}
+            />
             <span>{user?.name || user?.email || 'Admin'}</span>
           </Space>
         </Dropdown>
