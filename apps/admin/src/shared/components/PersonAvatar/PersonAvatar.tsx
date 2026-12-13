@@ -20,13 +20,11 @@ interface PersonAvatarProps {
   src?: string | null;
   seed: string;
   size?: number;
-  className?: string;
 }
 
-export function PersonAvatar({ name, src, seed, size = 32, className }: PersonAvatarProps) {
+export function PersonAvatar({ name, src, seed, size = 32 }: PersonAvatarProps) {
   return (
     <Avatar
-      className={className}
       size={size}
       src={src || undefined}
       style={{ backgroundColor: getAvatarColor(seed), flexShrink: 0 }}
