@@ -482,24 +482,28 @@ export function ProjectManagement() {
             onChange={(event) => !event.target.value && handleFilter('keyword', undefined)}
           />
           <Select
+            style={{ width: 140 }}
             allowClear
             placeholder="项目状态"
             options={STATUS_OPTIONS.map(({ label, value }) => ({ label, value }))}
             onChange={(value) => handleFilter('status', value)}
           />
           <Input
+            style={{ width: 140 }}
             allowClear
             placeholder="项目分类"
             onPressEnter={(event) => handleFilter('category', event.currentTarget.value)}
             onChange={(event) => !event.target.value && handleFilter('category', undefined)}
           />
           <Select
+            style={{ width: 140 }}
             allowClear
             placeholder="难度级别"
             options={LEVEL_OPTIONS}
             onChange={(value) => handleFilter('level', value)}
           />
           <Select
+            style={{ width: 130 }}
             allowClear
             placeholder="是否精选"
             options={[
@@ -510,6 +514,7 @@ export function ProjectManagement() {
           />
           {canSearchOwners && (
             <Select
+              style={{ width: 130 }}
               allowClear
               showSearch
               filterOption={false}
@@ -523,6 +528,7 @@ export function ProjectManagement() {
           )}
           {canReadProducts && (
             <Select
+              style={{ width: 200 }}
               allowClear
               showSearch
               optionFilterProp="label"
