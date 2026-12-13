@@ -157,7 +157,9 @@ describe('MinuteDetail', () => {
     expect(await screen.findByText('逐字稿内容')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /参会成员/ }));
-    expect(await screen.findByText('张三')).toBeInTheDocument();
+    expect(
+      await screen.findByText('张三', { selector: '.minute-participant-identity strong' })
+    ).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: '查看总结' }));
     expect(await screen.findByText('张三负责后续验证。')).toBeInTheDocument();
     expect(mocks.getSpeakerSummaries).toHaveBeenCalledWith('minute-1');
