@@ -1,4 +1,4 @@
-import { PersonAvatar } from '../components/PersonAvatar';
+import { PersonAvatar } from '../../../shared/components/PersonAvatar';
 import type { AdminUser } from './types';
 
 export function UserAvatar({ user }: { user: AdminUser }) {

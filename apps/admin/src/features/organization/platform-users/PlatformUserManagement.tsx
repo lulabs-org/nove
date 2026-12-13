@@ -25,7 +25,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { PersonAvatar } from '../components/PersonAvatar';
+import { PersonAvatar } from '../../../shared/components/PersonAvatar';
 import {
   platformUserApi,
   type PlatformUser,
