@@ -6,7 +6,6 @@ import {
   DeleteOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import Avatar from 'antd/es/avatar';
 import Button from 'antd/es/button';
 import Card from 'antd/es/card';
 import Empty from 'antd/es/empty';
@@ -22,6 +21,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { PersonAvatar } from '../../../shared/components/PersonAvatar';
 import { useAuth } from '../../../shared/hooks/useAuth';
 import { PERMISSIONS } from '../../../shared/utils/permissions';
 import { driveApi } from '../../drive/api/driveApi';
@@ -48,16 +48,6 @@ const SOURCE_LABELS = {
   USER_MANUAL: '用户手动录制',
   THIRD_PARTY: '第三方录制',
 } as const;
-
-const SPEAKER_COLORS = ['#4263b5', '#087f8c', '#8752a1', '#b56527', '#27805b', '#b34f72'];
-
-function speakerColor(identity: string) {
-  let hash = 0;
-  for (const character of identity) {
-    hash = (Math.imul(hash, 31) + character.codePointAt(0)!) | 0;
-  }
-  return SPEAKER_COLORS[(hash >>> 0) % SPEAKER_COLORS.length];
-}
 
 function participantName(participant: MeetingParticipant) {
   return (
@@ -438,20 +428,11 @@ export function MinuteDetail() {
             '未知发言人';
           return (
             <div className="minute-transcript-segment" key={segment.id}>
-              <Avatar
+              <PersonAvatar
+                seed={segment.user?.id || segment.platformUser?.id || speakerName}
+                name={speakerName}
                 size={26}
-                style={{
-                  backgroundColor: speakerColor(
-                    segment.user?.id
-                      ? 'user:' + segment.user.id
-                      : segment.platformUser?.id
-                        ? 'platform:' + segment.platformUser.id
-                        : 'name:' + speakerName
-                  ),
-                }}
-              >
-                {Array.from(speakerName)[0]}
-              </Avatar>
+              />
               <div>
                 <div className="minute-transcript-meta">
                   <strong>{speakerName}</strong>
@@ -507,11 +488,11 @@ export function MinuteDetail() {
             return (
               <div className="minute-participant-item" key={participant.id}>
                 <div className="minute-participant-row">
-                  <Avatar
+                  <PersonAvatar
+                    seed={participant.user?.id || participant.platformUser?.id || participant.id}
+                    name={participantName(participant)}
                     src={participant.user?.profile?.avatar || participant.platformUser?.avatarUrl}
-                  >
-                    {participantName(participant).slice(0, 1)}
-                  </Avatar>
+                  />
                   <div className="minute-participant-identity">
                     <strong>{participantName(participant)}</strong>
                     <span>{participantContact(participant)}</span>
