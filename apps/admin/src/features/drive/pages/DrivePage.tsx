@@ -16,6 +16,7 @@ import Button from 'antd/es/button';
 import Card from 'antd/es/card';
 import Dropdown from 'antd/es/dropdown';
 import Empty from 'antd/es/empty';
+import Form from 'antd/es/form';
 import Tooltip from 'antd/es/tooltip';
 import type { MenuProps } from 'antd';
 import { useAuth } from '../../../shared/hooks/useAuth';
@@ -40,6 +41,10 @@ import './DrivePage.css';
 
 const PART_SIZE = 16 * 1024 * 1024;
 const MEDIA_EXTENSIONS = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'mp4', 'mov', 'webm']);
+
+type NameDialog =
+  | { kind: 'create'; spaceId: string; parentId: string | null }
+  | { kind: 'rename'; node: DriveNode };
 
 function requiresCloudScan(fileName: string): boolean {
   const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
@@ -90,8 +95,14 @@ export function DrivePage() {
   const [uploading, setUploading] = useState<Record<string, number>>({});
   const [detailNode, setDetailNode] = useState<DriveNode | null>(null);
   const [grantNode, setGrantNode] = useState<DriveNode | null>(null);
+  const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  const [canCreateFolder, setCanCreateFolder] = useState(false);
 
   const parentId = path.at(-1)?.id ?? null;
+  const isCreatingFolder = nameDialog?.kind === 'create';
+  const nameLabel =
+    nameDialog?.kind === 'rename' && nameDialog.node.type === 'FILE' ? '文件名称' : '文件夹名称';
 
   const loadNodes = useCallback(async () => {
     if (!spaceId) return;
@@ -128,36 +139,38 @@ export function DrivePage() {
   }, [nodes, search]);
 
   const createFolder = () => {
-    let name = '';
-    Modal.confirm({
-      title: '新建文件夹',
-      content: (
-        <Input
-          autoFocus
-          placeholder="文件夹名称"
-          onChange={(event) => (name = event.target.value)}
-        />
-      ),
-      onOk: async () => {
-        if (!spaceId || !name.trim()) throw new Error('请输入文件夹名称');
-        await driveApi.createFolder(spaceId, parentId, name.trim());
-        message.success('文件夹已创建');
-        await loadNodes();
-      },
-    });
+    if (!spaceId) {
+      message.warning('请先选择云盘空间');
+      return;
+    }
+    setCanCreateFolder(false);
+    setNameDialog({ kind: 'create', spaceId, parentId });
   };
 
   const rename = (node: DriveNode) => {
-    let name = node.name;
-    Modal.confirm({
-      title: '重命名',
-      content: <Input defaultValue={node.name} onChange={(event) => (name = event.target.value)} />,
-      onOk: async () => {
-        await driveApi.rename(node.id, name.trim());
+    setNameDialog({ kind: 'rename', node });
+  };
+
+  const saveName = async ({ name }: { name: string }) => {
+    const trimmedName = name?.trim();
+    if (!nameDialog || savingName || !trimmedName) return;
+
+    setSavingName(true);
+    try {
+      if (nameDialog.kind === 'create') {
+        await driveApi.createFolder(nameDialog.spaceId, nameDialog.parentId, trimmedName);
+        message.success('文件夹已创建');
+      } else {
+        await driveApi.rename(nameDialog.node.id, trimmedName);
         message.success('重命名成功');
-        await loadNodes();
-      },
-    });
+      }
+      setNameDialog(null);
+      await loadNodes();
+    } catch {
+      message.error(nameDialog.kind === 'create' ? '创建文件夹失败' : '重命名失败');
+    } finally {
+      setSavingName(false);
+    }
   };
 
   const uploadFile = async (file: File) => {
@@ -518,6 +531,48 @@ export function DrivePage() {
           ]}
         />
       </Card>
+
+      {nameDialog && (
+        <Modal
+          open
+          title={isCreatingFolder ? '新建文件夹' : '重命名'}
+          okText={isCreatingFolder ? '新建' : '确定'}
+          cancelText="取消"
+          confirmLoading={savingName}
+          okButtonProps={{
+            htmlType: 'submit',
+            form: 'drive-node-name-form',
+            disabled: isCreatingFolder && !canCreateFolder,
+          }}
+          onCancel={() => {
+            if (!savingName) setNameDialog(null);
+          }}
+        >
+          <Form<{ name: string }>
+            id="drive-node-name-form"
+            layout="vertical"
+            initialValues={{ name: nameDialog.kind === 'rename' ? nameDialog.node.name : '' }}
+            onValuesChange={
+              isCreatingFolder
+                ? (_, { name }) => setCanCreateFolder(Boolean(name.trim()))
+                : undefined
+            }
+            onFinish={saveName}
+          >
+            <Form.Item
+              name="name"
+              label={nameLabel}
+              rules={
+                isCreatingFolder
+                  ? undefined
+                  : [{ required: true, whitespace: true, message: `请输入${nameLabel}` }]
+              }
+            >
+              <Input autoFocus disabled={savingName} />
+            </Form.Item>
+          </Form>
+        </Modal>
+      )}
 
       <DriveDetailModal
         node={detailNode}
