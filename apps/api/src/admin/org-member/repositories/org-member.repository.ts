@@ -20,7 +20,11 @@ const orgMemberListSelect = {
       profile: { select: { displayName: true, avatar: true } },
     },
   },
-  primaryDept: { select: { id: true, name: true } },
+  memberDepartments: {
+    where: { deletedAt: null },
+    orderBy: { createdAt: 'asc' },
+    select: { dept: { select: { id: true, name: true } } },
+  },
 } satisfies Prisma.OrgMemberSelect;
 
 const memberRoleOptionSelect = {

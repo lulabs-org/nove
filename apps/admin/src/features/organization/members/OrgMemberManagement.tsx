@@ -831,7 +831,7 @@ export function OrgMemberManagement() {
       key: 'department',
       width: 160,
       ellipsis: true,
-      render: (_, record) => record.primaryDept?.name || '-',
+      render: (_, record) => record.departments?.map((dept) => dept.name).join('、') || '-',
     },
     {
       title: '工号',

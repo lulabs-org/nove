@@ -382,6 +382,34 @@ describe('OrgMemberService.listMembers', () => {
     });
   });
 
+  it('returns member departments for the list department column', async () => {
+    repository.findList.mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          id: 'member-1',
+          userId: 'user-1',
+          type: 'INTERNAL',
+          status: 'ACTIVE',
+          orgDisplayName: null,
+          employeeNo: null,
+          title: null,
+          joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+          user: null,
+          memberDepartments: [{ dept: { id: 'dept-1', name: '销售部' } }],
+        },
+      ],
+    });
+
+    const result = await service.listMembers('org-1', {});
+
+    expect(result.items[0]).toEqual(
+      expect.objectContaining({
+        departments: [{ id: 'dept-1', name: '销售部' }],
+      }),
+    );
+  });
+
   it('returns lightweight role options without detail lookups', async () => {
     repository.findMemberRoleOptions.mockResolvedValue({
       total: 1,
