@@ -48,7 +48,7 @@ export interface OrgMember {
     phone?: string | null;
     profile?: { displayName?: string | null; avatar?: string | null } | null;
   } | null;
-  primaryDept?: { id: string; name: string } | null;
+  departments?: { id: string; name: string }[];
 }
 export type OrgMemberDetail = OrgMemberDetailDto;
 export interface MemberRoleOption {
