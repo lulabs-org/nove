@@ -35,11 +35,12 @@ function resolveContentType(file: File): string {
 export const driveApi = {
   listSpaces: () => mutator<DriveSpace[]>({ url: '/drive/spaces', method: 'GET' }),
 
-  listNodes: (spaceId: string, parentId?: string | null, cursor?: string) =>
+  listNodes: (spaceId: string, parentId?: string | null, cursor?: string, signal?: AbortSignal) =>
     mutator<DriveNodePage>({
       url: `/drive/spaces/${spaceId}/nodes`,
       method: 'GET',
       params: { parentId: parentId ?? undefined, cursor, limit: 100 },
+      signal,
     }),
 
   createFolder: (spaceId: string, parentId: string | null, name: string) =>
@@ -123,11 +124,12 @@ export const driveApi = {
   restore: (nodeId: string) =>
     mutator<void>({ url: `/drive/nodes/${nodeId}/restore`, method: 'POST' }),
 
-  listTrash: (spaceId: string) =>
+  listTrash: (spaceId: string, signal?: AbortSignal) =>
     mutator<{ items: DriveNode[] }>({
       url: '/drive/trash',
       method: 'GET',
       params: { spaceId },
+      signal,
     }),
 
   purgeTrash: (nodeId: string) =>
