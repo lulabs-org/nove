@@ -52,7 +52,6 @@ const PROJECT = page(node('a-1', '项目计划书.docx'), node('a-2', '需求评
 const FINANCE = page(node('b-1', '2026年11月收入.xlsx'), node('b-2', '2026年11月成本.xlsx'));
 const TRASH = { items: [node('t-1', '旧版报价单.xlsx')] };
 
-/** Makes the "项目资料" folder hang until the test resolves it. */
 function stallProjectFolder() {
   const project = deferred<DriveNodePage>();
   mocks.listNodes.mockImplementation((_spaceId: string, parentId: string | null) => {

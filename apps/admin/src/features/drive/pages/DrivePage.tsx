@@ -45,7 +45,6 @@ const NO_SPACES: DriveSpace[] = [];
 const NO_NODES: DriveNode[] = [];
 
 interface DriveLocation {
-  /** Undefined until the user picks a space; the first space is shown meanwhile. */
   spaceId: string | undefined;
   path: DriveNode[];
   trash: boolean;
@@ -93,8 +92,6 @@ function formatBytes(value: string | null) {
 export function DrivePage() {
   const { checkPermission } = useAuth();
   const queryClient = useQueryClient();
-  // Where the user is. Everything else on the page (list, title, row actions, upload target) is
-  // derived from it, so one user action updates it in one place and the page cannot disagree.
   const [location, setLocation] = useState<DriveLocation>({
     spaceId: undefined,
     path: [],
@@ -123,20 +120,17 @@ export function DrivePage() {
   const toggleTrash = () => setLocation((current) => ({ ...current, trash: !current.trash }));
   const scope: DriveListScope = trash ? { view: 'trash' } : { view: 'folder', parentId };
 
-  // Every list is cached under its own key (space + folder or trash). A late response is written
-  // to the key that requested it, so it can never replace the list of the view now on screen.
   const nodesQuery = useQuery({
     queryKey: driveQueryKeys.nodeList(spaceId, scope),
     enabled: Boolean(spaceId),
-    // Show a cached folder at once but always revalidate it: other users change the drive too.
+    // Other users change the drive too, so always revalidate cached lists.
     staleTime: 0,
     queryFn: () =>
       scope.view === 'trash'
         ? driveApi.listTrash(spaceId!)
         : driveApi.listNodes(spaceId!, scope.parentId),
   });
-  // No placeholderData on purpose: while a new view loads, the table must not render the
-  // previous view's rows with the new view's actions (e.g. files with "永久清理" buttons).
+  // No placeholderData: the previous view's rows must not get the new view's actions.
   const nodes = nodesQuery.data?.items ?? NO_NODES;
   const loading = nodesQuery.isFetching;
 
@@ -148,7 +142,6 @@ export function DrivePage() {
     if (nodesQuery.isError) message.error('读取云盘目录失败');
   }, [nodesQuery.isError, nodesQuery.errorUpdatedAt]);
 
-  /** Refreshes the open view and marks this space's other cached lists stale. */
   const refreshNodes = () =>
     queryClient.invalidateQueries({ queryKey: driveQueryKeys.nodeLists(spaceId) });
 
