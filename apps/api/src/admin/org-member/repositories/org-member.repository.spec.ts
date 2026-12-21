@@ -24,9 +24,7 @@ describe('OrgMemberRepository department scope', () => {
     });
 
     const query = findMany.mock.calls[0][0] as {
-      select: Record<string, unknown> & {
-        primaryDept: { select: Record<string, boolean> };
-      };
+      select: Record<string, unknown>;
     };
     expect(query.select).toEqual(
       expect.objectContaining({
@@ -40,7 +38,12 @@ describe('OrgMemberRepository department scope', () => {
     expect(query.select).not.toHaveProperty('createdAt');
     expect(query.select).not.toHaveProperty('updatedAt');
     expect(query.select).not.toHaveProperty('deletedAt');
-    expect(query.select.primaryDept.select).toEqual({ id: true, name: true });
+    expect(query.select).not.toHaveProperty('primaryDept');
+    expect(query.select.memberDepartments).toEqual({
+      where: { deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { dept: { select: { id: true, name: true } } },
+    });
   });
 
   it('validates a department once when child departments are not requested', async () => {

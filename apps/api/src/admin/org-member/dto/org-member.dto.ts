@@ -197,7 +197,7 @@ export class OrgMemberListUserInfo {
   profile: OrgMemberListUserProfileInfo | null;
 }
 
-export class OrgMemberListPrimaryDeptInfo {
+export class OrgMemberListDeptInfo {
   @ApiProperty() id: string;
   @ApiProperty() name: string;
 }
@@ -217,8 +217,11 @@ export class OrgMemberListItemDto {
   @ApiProperty() joinedAt: Date;
   @ApiPropertyOptional({ type: OrgMemberListUserInfo, nullable: true })
   user: OrgMemberListUserInfo | null;
-  @ApiPropertyOptional({ type: OrgMemberListPrimaryDeptInfo, nullable: true })
-  primaryDept: OrgMemberListPrimaryDeptInfo | null;
+  @ApiProperty({
+    type: [OrgMemberListDeptInfo],
+    description: '成员所在的部门（来自成员-部门关联）',
+  })
+  departments: OrgMemberListDeptInfo[];
 }
 
 export class OrgMemberDepartmentInfo {

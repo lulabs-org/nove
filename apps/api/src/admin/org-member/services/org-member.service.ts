@@ -667,7 +667,7 @@ export class OrgMemberService {
       title: member.title,
       joinedAt: member.joinedAt,
       user: member.user,
-      primaryDept: member.primaryDept,
+      departments: member.memberDepartments.map(({ dept }) => dept),
     };
   }
 
