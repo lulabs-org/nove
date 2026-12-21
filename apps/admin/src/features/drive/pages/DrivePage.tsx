@@ -43,6 +43,14 @@ import './DrivePage.css';
 const PART_SIZE = 16 * 1024 * 1024;
 const NO_SPACES: DriveSpace[] = [];
 const NO_NODES: DriveNode[] = [];
+
+interface DriveLocation {
+  /** Undefined until the user picks a space; the first space is shown meanwhile. */
+  spaceId: string | undefined;
+  path: DriveNode[];
+  trash: boolean;
+}
+
 const MEDIA_EXTENSIONS = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'mp4', 'mov', 'webm']);
 
 function requiresCloudScan(fileName: string): boolean {
@@ -85,9 +93,13 @@ function formatBytes(value: string | null) {
 export function DrivePage() {
   const { checkPermission } = useAuth();
   const queryClient = useQueryClient();
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string>();
-  const [path, setPath] = useState<DriveNode[]>([]);
-  const [trash, setTrash] = useState(false);
+  // Where the user is. Everything else on the page (list, title, row actions, upload target) is
+  // derived from it, so one user action updates it in one place and the page cannot disagree.
+  const [location, setLocation] = useState<DriveLocation>({
+    spaceId: undefined,
+    path: [],
+    trash: false,
+  });
   const [search, setSearch] = useState('');
   const [uploading, setUploading] = useState<Record<string, number>>({});
   const [detailNode, setDetailNode] = useState<DriveNode | null>(null);
@@ -98,8 +110,17 @@ export function DrivePage() {
     queryFn: () => driveApi.listSpaces(),
   });
   const spaces = spacesQuery.data ?? NO_SPACES;
-  const spaceId = selectedSpaceId ?? spaces[0]?.id;
+  const { path, trash } = location;
+  const spaceId = location.spaceId ?? spaces[0]?.id;
   const parentId = path.at(-1)?.id ?? null;
+
+  const switchSpace = (nextSpaceId: string) =>
+    setLocation({ spaceId: nextSpaceId, path: [], trash: false });
+  const openPath = (nextPath: DriveNode[]) =>
+    setLocation((current) => ({ ...current, path: nextPath }));
+  const openFolder = (folder: DriveNode) =>
+    setLocation((current) => ({ ...current, path: [...current.path, folder] }));
+  const toggleTrash = () => setLocation((current) => ({ ...current, trash: !current.trash }));
   const scope: DriveListScope = trash ? { view: 'trash' } : { view: 'folder', parentId };
 
   // Every list is cached under its own key (space + folder or trash). A late response is written
@@ -308,11 +329,7 @@ export function DrivePage() {
               className="drive-space-select"
               aria-label="选择云盘空间"
               options={spaces.map((item) => ({ label: item.name, value: item.id }))}
-              onChange={(value) => {
-                setSelectedSpaceId(value);
-                setPath([]);
-                setTrash(false);
-              }}
+              onChange={switchSpace}
             />
             <Input.Search
               allowClear
@@ -335,17 +352,14 @@ export function DrivePage() {
         <div className="drive-toolbar">
           <Breadcrumb
             items={[
-              { title: <a onClick={() => setPath([])}>根目录</a> },
+              { title: <a onClick={() => openPath([])}>根目录</a> },
               ...path.map((node, index) => ({
-                title: <a onClick={() => setPath(path.slice(0, index + 1))}>{node.name}</a>,
+                title: <a onClick={() => openPath(path.slice(0, index + 1))}>{node.name}</a>,
               })),
             ]}
           />
           <Space wrap className="drive-toolbar-actions">
-            <Button
-              icon={trash ? <FolderOpenOutlined /> : <RestOutlined />}
-              onClick={() => setTrash((value) => !value)}
-            >
+            <Button icon={trash ? <FolderOpenOutlined /> : <RestOutlined />} onClick={toggleTrash}>
               {trash ? '返回文件' : '回收站'}
             </Button>
             {!trash ? (
@@ -409,9 +423,7 @@ export function DrivePage() {
                   className="drive-file-name"
                   title={name}
                   onClick={() =>
-                    node.type === 'FOLDER' && !trash
-                      ? setPath([...path, node])
-                      : void openDetails(node)
+                    node.type === 'FOLDER' && !trash ? openFolder(node) : void openDetails(node)
                   }
                 >
                   <span className={`drive-file-icon ${node.type === 'FOLDER' ? 'is-folder' : ''}`}>
@@ -505,7 +517,7 @@ export function DrivePage() {
                         下载
                       </Button>
                     ) : (
-                      <Button type="text" size="small" onClick={() => setPath([...path, node])}>
+                      <Button type="text" size="small" onClick={() => openFolder(node)}>
                         打开
                       </Button>
                     )}

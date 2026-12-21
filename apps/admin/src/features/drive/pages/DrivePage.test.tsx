@@ -172,4 +172,34 @@ describe('DrivePage', () => {
     await act(async () => project.resolve(PROJECT));
     expect(await screen.findByText('项目计划书.docx')).toBeInTheDocument();
   });
+
+  it('opens a newly selected space at its root, outside the trash', async () => {
+    mocks.listSpaces.mockResolvedValue([
+      { id: 'space-org', name: '组织云盘', type: 'ORG', orgId: 'org-1' },
+      { id: 'space-me', name: '个人云盘', type: 'PERSONAL', orgId: null },
+    ]);
+    mocks.listNodes.mockImplementation((spaceId: string, parentId: string | null) => {
+      if (spaceId === 'space-me') return Promise.resolve(page(node('p-1', '个人笔记.md')));
+      return Promise.resolve(parentId === 'f-a' ? PROJECT : ROOT);
+    });
+    renderPage();
+
+    await openFolder('项目资料');
+    expect(await screen.findByText('项目计划书.docx')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /回收站/ }));
+    expect(await screen.findByText('旧版报价单.xlsx')).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择云盘空间' }));
+    fireEvent.click(await screen.findByTitle('个人云盘'));
+
+    expect(await screen.findByText('个人笔记.md')).toBeInTheDocument();
+    expect(mocks.listNodes).toHaveBeenLastCalledWith(
+      'space-me',
+      null,
+      undefined,
+      expect.any(AbortSignal)
+    );
+    expect(screen.getByText('文件列表')).toBeInTheDocument();
+    expect(screen.queryByText('项目资料')).not.toBeInTheDocument();
+  });
 });
