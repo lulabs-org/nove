@@ -130,10 +130,10 @@ export function DrivePage() {
     enabled: Boolean(spaceId),
     // Show a cached folder at once but always revalidate it: other users change the drive too.
     staleTime: 0,
-    queryFn: ({ signal }) =>
+    queryFn: () =>
       scope.view === 'trash'
-        ? driveApi.listTrash(spaceId!, signal)
-        : driveApi.listNodes(spaceId!, scope.parentId, undefined, signal),
+        ? driveApi.listTrash(spaceId!)
+        : driveApi.listNodes(spaceId!, scope.parentId),
   });
   // No placeholderData on purpose: while a new view loads, the table must not render the
   // previous view's rows with the new view's actions (e.g. files with "永久清理" buttons).

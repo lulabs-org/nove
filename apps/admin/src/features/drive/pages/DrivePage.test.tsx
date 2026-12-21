@@ -63,11 +63,6 @@ function stallProjectFolder() {
   return project;
 }
 
-function projectRequestSignal(): AbortSignal {
-  const call = mocks.listNodes.mock.calls.find(([, parentId]) => parentId === 'f-a');
-  return call?.[3] as AbortSignal;
-}
-
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -125,7 +120,6 @@ describe('DrivePage', () => {
 
     expect(screen.queryByText('项目计划书.docx')).not.toBeInTheDocument();
     expect(screen.getByText('2026年11月收入.xlsx')).toBeInTheDocument();
-    expect(projectRequestSignal().aborted).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /新建文件夹/ }));
     fireEvent.change(await screen.findByPlaceholderText('文件夹名称'), {
@@ -193,12 +187,7 @@ describe('DrivePage', () => {
     fireEvent.click(await screen.findByTitle('个人云盘'));
 
     expect(await screen.findByText('个人笔记.md')).toBeInTheDocument();
-    expect(mocks.listNodes).toHaveBeenLastCalledWith(
-      'space-me',
-      null,
-      undefined,
-      expect.any(AbortSignal)
-    );
+    expect(mocks.listNodes).toHaveBeenLastCalledWith('space-me', null);
     expect(screen.getByText('文件列表')).toBeInTheDocument();
     expect(screen.queryByText('项目资料')).not.toBeInTheDocument();
   });
