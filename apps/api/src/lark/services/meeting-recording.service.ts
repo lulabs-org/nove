@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { text } from 'node:stream/consumers';
 import { LarkClient } from '../client/lark.client';
 
 /**
@@ -43,5 +44,22 @@ export class MinuteService {
       this.logger.error('Failed to get meeting recording', error);
       throw error;
     }
+  }
+
+  /**
+   * Fetches the Feishu Minutes transcript with the organization's app identity.
+   * Feishu still enforces the app's approved scopes and data access range.
+   */
+  async getTranscript(minuteToken: string, orgId: string): Promise<string> {
+    const client = await this.larkClient.getClientForOrg(orgId);
+    const result = await client.minutes.v1.minuteTranscript.get({
+      path: { minute_token: minuteToken },
+      params: {
+        need_speaker: true,
+        need_timestamp: true,
+        file_format: 'txt',
+      },
+    });
+    return text(result.getReadableStream());
   }
 }

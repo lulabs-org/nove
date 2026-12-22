@@ -10,6 +10,7 @@
  */
 
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import * as cookieParser from 'cookie-parser';
@@ -21,7 +22,12 @@ import {
 } from './configs';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
+
+  // 支持长会议结构化逐字稿导入，同时保留 rawBody 供 Webhook 验签使用
+  app.useBodyParser('json', { limit: '20mb' });
 
   // 跨域与 Cookie 中间件
   app.enableCors(getCorsConfig());

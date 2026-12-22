@@ -1,6 +1,7 @@
 model Minute {
-  id         String  @id @default(cuid())
-  externalId String? @map("external_id") @db.VarChar(100) // 外部系统录制ID，用于唯一标识
+  id             String           @id @default(cuid())
+  externalId     String?          @map("external_id") @db.VarChar(100) // 外部系统录制ID，用于唯一标识
+  sourcePlatform MeetingPlatform? @map("source_platform") // 外部录制来源平台（如 FEISHU），用于第三方导入去重与溯源
 
   source       RecordingSource @default(PLATFORM_AUTO)
   // 错误信息（用于记录失败状态）
