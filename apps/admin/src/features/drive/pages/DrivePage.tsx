@@ -34,7 +34,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Perm } from '../../../app/guards/Perm';
 import { PERMISSIONS } from '../../../shared/utils/permissions';
 import { driveApi } from '../api/driveApi';
-import { driveQueryKeys, type DriveListScope } from '../api/driveQueryKeys';
 import { DriveDetailModal } from '../components/DriveDetailModal';
 import { DrivePermissionModal } from '../components/DrivePermissionModal';
 import type { DriveNode, DriveSpace } from '../model/types';
@@ -95,23 +94,20 @@ export function DrivePage() {
   const [grantNode, setGrantNode] = useState<DriveNode | null>(null);
 
   const spacesQuery = useQuery({
-    queryKey: driveQueryKeys.spaces(),
+    queryKey: ['drive-spaces'],
     queryFn: () => driveApi.listSpaces(),
   });
   const spaces = spacesQuery.data ?? NO_SPACES;
   const spaceId = selectedSpaceId ?? spaces[0]?.id;
   const parentId = path.at(-1)?.id ?? null;
-  const scope: DriveListScope = trash ? { view: 'trash' } : { view: 'folder', parentId };
+  const listKey = ['drive-nodes', spaceId];
 
   const nodesQuery = useQuery({
-    queryKey: driveQueryKeys.nodeList(spaceId, scope),
+    queryKey: [...listKey, trash ? 'trash' : parentId],
     enabled: Boolean(spaceId),
     // Other users change the drive too, so always revalidate cached lists.
     staleTime: 0,
-    queryFn: () =>
-      scope.view === 'trash'
-        ? driveApi.listTrash(spaceId!)
-        : driveApi.listNodes(spaceId!, scope.parentId),
+    queryFn: () => (trash ? driveApi.listTrash(spaceId!) : driveApi.listNodes(spaceId!, parentId)),
   });
   // No placeholderData: the previous view's rows must not get the new view's actions.
   const nodes = nodesQuery.data?.items ?? NO_NODES;
@@ -125,8 +121,7 @@ export function DrivePage() {
     if (nodesQuery.isError) message.error('读取云盘目录失败');
   }, [nodesQuery.isError, nodesQuery.errorUpdatedAt]);
 
-  const refreshNodes = () =>
-    queryClient.invalidateQueries({ queryKey: driveQueryKeys.nodeLists(spaceId) });
+  const refreshNodes = () => queryClient.invalidateQueries({ queryKey: listKey });
 
   const visibleNodes = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
