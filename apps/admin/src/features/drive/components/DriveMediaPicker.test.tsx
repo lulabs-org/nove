@@ -30,7 +30,13 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const folder = (id: string, name: string) => ({ id, name, type: 'FOLDER', fileId: null });
+const folder = (id: string, name: string) => ({
+  id,
+  spaceId: 'space-1',
+  name,
+  type: 'FOLDER',
+  fileId: null,
+});
 const image = (id: string, name: string) => ({
   id,
   name,
@@ -291,5 +297,24 @@ describe('Product media picker', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
     expect(await screen.findByText('cover.png')).toBeInTheDocument();
+  });
+
+  it('returns to the root when the opened space is no longer available', async () => {
+    const { a } = stallFolders();
+    a.resolve(page(image('a-1', 'a.png')));
+    renderPicker();
+    fireEvent.click(screen.getByRole('button', { name: /从云盘选择/ }));
+    await openFolder('目录A');
+    expect(await screen.findByText('a.png')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    mocks.listSpaces.mockResolvedValue([
+      { id: 'space-2', name: '新组织云盘', type: 'ORG', orgId: 'org-1' },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /从云盘选择/ }));
+
+    await waitFor(() => expect(mocks.listNodes).toHaveBeenLastCalledWith('space-2', null));
+    expect(mocks.listNodes).not.toHaveBeenCalledWith('space-2', 'a');
+    expect(screen.queryByRole('button', { name: '目录A' })).not.toBeInTheDocument();
   });
 });
