@@ -116,9 +116,10 @@ export function DriveMediaPicker({
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>();
-  const [openedPath, setPath] = useState<DriveNode[]>([]);
+  const [path, setPath] = useState<DriveNode[]>([]);
   const [uploading, setUploading] = useState(false);
   const previewUrl = useProjectCoverUrl(value);
+  const parentId = path.at(-1)?.id ?? null;
 
   const spacesQuery = useDriveSpaces({ enabled: open });
   const organizationSpaces = (spacesQuery.data ?? []).filter(
@@ -127,9 +128,6 @@ export function DriveMediaPicker({
   const spaceId = (
     organizationSpaces.find((space) => space.id === selectedSpaceId) ?? organizationSpaces[0]
   )?.id;
-  // The space can change without a click, so ignore a path opened in another one.
-  const path = openedPath[0]?.spaceId === spaceId ? openedPath : [];
-  const parentId = path.at(-1)?.id ?? null;
 
   const nodesQuery = useDriveNodes(spaceId, parentId, { enabled: open });
   const nodes = nodesQuery.data?.items.filter(
@@ -295,7 +293,10 @@ export function DriveMediaPicker({
                   },
                   ...path.map((node, index) => ({
                     title: (
-                      <button type="button" onClick={() => setPath(path.slice(0, index + 1))}>
+                      <button
+                        type="button"
+                        onClick={() => setPath((current) => current.slice(0, index + 1))}
+                      >
                         {node.name}
                       </button>
                     ),
@@ -358,7 +359,10 @@ export function DriveMediaPicker({
                         )}
                       </div>
                       {node.type === 'FOLDER' ? (
-                        <Button type="link" onClick={() => setPath([...path, node])}>
+                        <Button
+                          type="link"
+                          onClick={() => setPath((current) => [...current, node])}
+                        >
                           打开
                         </Button>
                       ) : (
