@@ -132,7 +132,7 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
     refetchOnWindowFocus: false,
   });
   const grants = grantsQuery.data ?? [];
-  const showGrants = !grantsQuery.isFetching && !grantsQuery.isError;
+  const showGrantCount = !grantsQuery.isFetching && !grantsQuery.isError;
 
   // Load org directory options
   const loadOrgData = useCallback(async () => {
@@ -599,7 +599,7 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
       <div className="drive-perm-section">
         <div className="drive-perm-section-title">
           <span>已配置的显式授权</span>
-          {showGrants && <span className="badge-count">{grants.length} 条规则</span>}
+          {showGrantCount && <span className="badge-count">{grants.length} 条规则</span>}
         </div>
 
         {grantsQuery.isFetching ? (
