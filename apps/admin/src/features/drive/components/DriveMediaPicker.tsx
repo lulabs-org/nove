@@ -19,10 +19,11 @@ import Space from 'antd/es/space';
 import Spin from 'antd/es/spin';
 import Tag from 'antd/es/tag';
 import Upload from 'antd/es/upload';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { driveApi } from '../api/driveApi';
 import { toDriveFileReference } from '../lib/driveFileReference';
+import { driveNodesKey, useDriveNodes, useDriveSpaces } from '../hooks/useDriveQueries';
 import type { DriveNode } from '../model/types';
 import { useProjectCoverUrl } from '../../projects/hooks/useProjectCoverUrl';
 
@@ -120,12 +121,7 @@ export function DriveMediaPicker({
   const previewUrl = useProjectCoverUrl(value);
   const parentId = path.at(-1)?.id ?? null;
 
-  const spacesQuery = useQuery({
-    queryKey: ['drive-spaces'],
-    queryFn: () => driveApi.listSpaces(),
-    enabled: open,
-    staleTime: 0,
-  });
+  const spacesQuery = useDriveSpaces({ enabled: open });
   const organizationSpaces = (spacesQuery.data ?? []).filter(
     (space) => space.type === 'ORG' && space.orgId === orgId
   );
@@ -133,13 +129,7 @@ export function DriveMediaPicker({
     organizationSpaces.find((space) => space.id === selectedSpaceId) ?? organizationSpaces[0]
   )?.id;
 
-  const nodesQuery = useQuery({
-    queryKey: ['drive-nodes', spaceId, parentId],
-    queryFn: () => driveApi.listNodes(spaceId!, parentId),
-    enabled: open && Boolean(spaceId),
-    // Other users change the drive too, so always revalidate cached lists.
-    staleTime: 0,
-  });
+  const nodesQuery = useDriveNodes(spaceId, parentId, { enabled: open });
   // No placeholderData: files of the previous folder must not be selectable in the new one.
   const nodes = nodesQuery.data?.items.filter(
     (node) => node.type === 'FOLDER' || isAllowedMedia(node, mediaType)
@@ -197,7 +187,7 @@ export function DriveMediaPicker({
     } finally {
       setUploading(false);
       // Also after a failure: the target folder may already have been created.
-      void queryClient.invalidateQueries({ queryKey: ['drive-nodes', spaceId] });
+      void queryClient.invalidateQueries({ queryKey: driveNodesKey(spaceId) });
     }
     return Upload.LIST_IGNORE;
   };

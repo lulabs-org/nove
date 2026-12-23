@@ -36,6 +36,7 @@ import { PERMISSIONS } from '../../../shared/utils/permissions';
 import { driveApi } from '../api/driveApi';
 import { DriveDetailModal } from '../components/DriveDetailModal';
 import { DrivePermissionModal } from '../components/DrivePermissionModal';
+import { driveNodesKey, useDriveNodes, useDriveSpaces } from '../hooks/useDriveQueries';
 import type { DriveNode, DriveSpace } from '../model/types';
 import './DrivePage.css';
 
@@ -93,22 +94,19 @@ export function DrivePage() {
   const [detailNode, setDetailNode] = useState<DriveNode | null>(null);
   const [grantNode, setGrantNode] = useState<DriveNode | null>(null);
 
-  const spacesQuery = useQuery({
-    queryKey: ['drive-spaces'],
-    queryFn: () => driveApi.listSpaces(),
-  });
+  const spacesQuery = useDriveSpaces();
   const spaces = spacesQuery.data ?? NO_SPACES;
   const spaceId = selectedSpaceId ?? spaces[0]?.id;
   const parentId = path.at(-1)?.id ?? null;
-  const listKey = ['drive-nodes', spaceId];
 
-  const nodesQuery = useQuery({
-    queryKey: [...listKey, trash ? 'trash' : parentId],
-    enabled: Boolean(spaceId),
-    // Other users change the drive too, so always revalidate cached lists.
+  const folderQuery = useDriveNodes(spaceId, parentId, { enabled: !trash });
+  const trashQuery = useQuery({
+    queryKey: [...driveNodesKey(spaceId), 'trash'],
+    queryFn: () => driveApi.listTrash(spaceId!),
+    enabled: trash && Boolean(spaceId),
     staleTime: 0,
-    queryFn: () => (trash ? driveApi.listTrash(spaceId!) : driveApi.listNodes(spaceId!, parentId)),
   });
+  const nodesQuery = trash ? trashQuery : folderQuery;
   // No placeholderData: the previous view's rows must not get the new view's actions.
   const nodes = nodesQuery.data?.items ?? NO_NODES;
   const loading = nodesQuery.isFetching;
@@ -121,7 +119,7 @@ export function DrivePage() {
     if (nodesQuery.isError) message.error('读取云盘目录失败');
   }, [nodesQuery.isError, nodesQuery.errorUpdatedAt]);
 
-  const refreshNodes = () => queryClient.invalidateQueries({ queryKey: listKey });
+  const refreshNodes = () => queryClient.invalidateQueries({ queryKey: driveNodesKey(spaceId) });
 
   const visibleNodes = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
