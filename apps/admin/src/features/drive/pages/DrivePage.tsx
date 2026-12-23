@@ -107,7 +107,6 @@ export function DrivePage() {
     staleTime: 0,
   });
   const nodesQuery = trash ? trashQuery : folderQuery;
-  // No placeholderData: the previous view's rows must not get the new view's actions.
   const nodes = nodesQuery.data?.items ?? NO_NODES;
   const loading = nodesQuery.isFetching;
 

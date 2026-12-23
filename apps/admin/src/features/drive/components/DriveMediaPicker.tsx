@@ -130,7 +130,6 @@ export function DriveMediaPicker({
   )?.id;
 
   const nodesQuery = useDriveNodes(spaceId, parentId, { enabled: open });
-  // No placeholderData: files of the previous folder must not be selectable in the new one.
   const nodes = nodesQuery.data?.items.filter(
     (node) => node.type === 'FOLDER' || isAllowedMedia(node, mediaType)
   );

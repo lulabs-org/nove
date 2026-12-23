@@ -18,6 +18,7 @@ export function useDriveNodes(
   parentId: string | null,
   { enabled = true } = {}
 ) {
+  // No placeholderData: rows of the previous folder must not be actionable in the new one.
   return useQuery({
     queryKey: [...driveNodesKey(spaceId), parentId],
     queryFn: () => driveApi.listNodes(spaceId!, parentId),
