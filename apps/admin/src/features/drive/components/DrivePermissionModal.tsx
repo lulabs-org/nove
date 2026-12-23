@@ -102,19 +102,6 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
   const { user } = useAuth();
   const orgId = space?.orgId || user?.currentOrgId;
 
-  const queryClient = useQueryClient();
-  const grantsQuery = useQuery({
-    queryKey: ['drive-node-grants', node?.id],
-    queryFn: () => driveApi.listGrants(node!.id),
-    enabled: open && Boolean(node),
-    // Other users change grants too, so always revalidate when the dialog opens.
-    staleTime: 0,
-    // A focus refetch would replace the list while a revoke is being confirmed.
-    refetchOnWindowFocus: false,
-  });
-  const grants = grantsQuery.data ?? [];
-  const showGrants = !grantsQuery.isFetching && !grantsQuery.isError;
-
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -133,6 +120,19 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
   const [effect, setEffect] = useState<'ALLOW' | 'DENY'>('ALLOW');
   const [preset, setPreset] = useState<PresetKey>('READONLY');
   const [actions, setActions] = useState<string[]>(PRESETS.READONLY.actions);
+
+  const queryClient = useQueryClient();
+  const grantsQuery = useQuery({
+    queryKey: ['drive-node-grants', node?.id],
+    queryFn: () => driveApi.listGrants(node!.id),
+    enabled: open && Boolean(node),
+    // Other users change grants too, so always revalidate when the dialog opens.
+    staleTime: 0,
+    // A focus refetch would replace the list while a revoke is being confirmed.
+    refetchOnWindowFocus: false,
+  });
+  const grants = grantsQuery.data ?? [];
+  const showGrants = !grantsQuery.isFetching && !grantsQuery.isError;
 
   // Load org directory options
   const loadOrgData = useCallback(async () => {
