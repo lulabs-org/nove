@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DriveDetailModal } from './DriveDetailModal';
+import { DriveDetailModal, type DriveDetailModalProps } from './DriveDetailModal';
 import type { DriveNode, DriveSpace } from '../model/types';
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +18,38 @@ vi.mock('../api/driveApi', () => ({
     listBindings: mocks.listBindings,
   },
 }));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((onResolve) => {
+    resolve = onResolve;
+  });
+  return { promise, resolve };
+}
+
+const fileDetail = (id: string, version: number, checksumSha256: string) => ({
+  id,
+  version: {
+    version,
+    contentType: 'application/pdf',
+    sizeBytes: '1024',
+    checksumSha256,
+    status: 'ACTIVE',
+  },
+});
+
+function renderModal(props: DriveDetailModalProps) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (next: DriveDetailModalProps) => (
+    <QueryClientProvider client={queryClient}>
+      <DriveDetailModal {...next} />
+    </QueryClientProvider>
+  );
+  const view = render(ui(props));
+  return {
+    show: (node: DriveNode | null) => view.rerender(ui({ ...props, node, open: Boolean(node) })),
+  };
+}
 
 describe('DriveDetailModal', () => {
   const mockFolderNode: DriveNode = {
@@ -79,10 +112,10 @@ describe('DriveDetailModal', () => {
         dispatchEvent: vi.fn(),
       }))
     );
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-      },
+    // userEvent.setup() leaves a getter-only clipboard behind, so plain assignment throws.
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
   });
 
@@ -96,15 +129,7 @@ describe('DriveDetailModal', () => {
       },
     ]);
 
-    render(
-      <DriveDetailModal
-        node={mockFolderNode}
-        space={mockSpace}
-        path={[]}
-        open={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderModal({ node: mockFolderNode, space: mockSpace, path: [], open: true, onClose: vi.fn() });
 
     // Title and type
     expect(screen.getByRole('heading', { name: 'test-folder' })).toBeInTheDocument();
@@ -143,17 +168,15 @@ describe('DriveDetailModal', () => {
     const handleDownload = vi.fn();
     const handlePermissions = vi.fn();
 
-    render(
-      <DriveDetailModal
-        node={mockFileNode}
-        space={mockSpace}
-        path={[mockFolderNode]}
-        open={true}
-        onClose={vi.fn()}
-        onDownload={handleDownload}
-        onOpenPermissions={handlePermissions}
-      />
-    );
+    renderModal({
+      node: mockFileNode,
+      space: mockSpace,
+      path: [mockFolderNode],
+      open: true,
+      onClose: vi.fn(),
+      onDownload: handleDownload,
+      onOpenPermissions: handlePermissions,
+    });
 
     expect(screen.getByRole('heading', { name: 'meeting-record.m4a' })).toBeInTheDocument();
 
@@ -164,7 +187,7 @@ describe('DriveDetailModal', () => {
 
     // Verify SHA-256 is displayed
     expect(
-      screen.getByText('abc123def4567890abcdef1234567890abcdef1234567890abcdef1234567890')
+      await screen.findByText('abc123def4567890abcdef1234567890abcdef1234567890abcdef1234567890')
     ).toBeInTheDocument();
 
     // Verify download button is rendered and clickable
@@ -211,9 +234,7 @@ describe('DriveDetailModal', () => {
       },
     ]);
 
-    render(
-      <DriveDetailModal node={mockFileNode} space={mockSpace} open={true} onClose={vi.fn()} />
-    );
+    renderModal({ node: mockFileNode, space: mockSpace, open: true, onClose: vi.fn() });
 
     await waitFor(() => {
       expect(mocks.listBindings).toHaveBeenCalled();
@@ -231,5 +252,81 @@ describe('DriveDetailModal', () => {
     await user.click(auditTab);
     expect(screen.getByText('创建文件夹')).toBeInTheDocument();
     expect(screen.getByText('creator_admin')).toBeInTheDocument();
+  });
+
+  const nodeA: DriveNode = { ...mockFileNode, id: 'node-a', name: '合同-A.pdf', fileId: 'file-a' };
+  const nodeB: DriveNode = {
+    ...mockFileNode,
+    id: 'node-b',
+    name: '报价单-B.pdf',
+    fileId: 'file-b',
+  };
+
+  function switchFromAToB() {
+    const a = deferred<ReturnType<typeof fileDetail>>();
+    const b = deferred<ReturnType<typeof fileDetail>>();
+    mocks.listAudit.mockResolvedValue([]);
+    mocks.getFile.mockImplementation((fileId: string) =>
+      fileId === 'file-a' ? a.promise : b.promise
+    );
+    mocks.listBindings.mockImplementation(async (fileId: string) =>
+      fileId === 'file-a'
+        ? [
+            {
+              id: 'binding-a',
+              targetType: 'MINUTE',
+              targetId: 'minute-a',
+              purpose: 'RECORDING',
+              active: true,
+            },
+          ]
+        : []
+    );
+    const { show } = renderModal({ node: nodeA, space: mockSpace, open: true, onClose: vi.fn() });
+    show(null);
+    show(nodeB);
+    return { a, b };
+  }
+
+  const isLoading = () => document.querySelector('.ant-spin-spinning') !== null;
+
+  it('keeps the current file details when an earlier request answers late', async () => {
+    const { a, b } = switchFromAToB();
+
+    await act(async () => b.resolve(fileDetail('file-b', 1, 'sha-of-b')));
+    expect(await screen.findByText('sha-of-b')).toBeInTheDocument();
+    await act(async () => a.resolve(fileDetail('file-a', 7, 'sha-of-a')));
+
+    expect(screen.getByRole('heading', { name: '报价单-B.pdf' })).toBeInTheDocument();
+    expect(screen.getByText('sha-of-b')).toBeInTheDocument();
+    expect(screen.getByText('v1 (最新)')).toBeInTheDocument();
+    expect(screen.queryByText('sha-of-a')).not.toBeInTheDocument();
+    expect(document.querySelector('.drive-detail-tab-badge')).toBeNull();
+  });
+
+  it('keeps loading the current file when an earlier request finishes first', async () => {
+    const { a, b } = switchFromAToB();
+
+    await act(async () => a.resolve(fileDetail('file-a', 7, 'sha-of-a')));
+    expect(screen.queryByText('sha-of-a')).not.toBeInTheDocument();
+    expect(isLoading()).toBe(true);
+
+    await act(async () => b.resolve(fileDetail('file-b', 1, 'sha-of-b')));
+    expect(await screen.findByText('sha-of-b')).toBeInTheDocument();
+    await waitFor(() => expect(isLoading()).toBe(false));
+  });
+
+  it('shows an error with a retry when details fail to load', async () => {
+    const user = userEvent.setup();
+    mocks.listAudit.mockRejectedValueOnce(new Error('network')).mockResolvedValue([]);
+    mocks.getFile.mockResolvedValue(fileDetail('file-b', 1, 'sha-of-b'));
+    mocks.listBindings.mockResolvedValue([]);
+    renderModal({ node: nodeB, space: mockSpace, open: true, onClose: vi.fn() });
+
+    expect(await screen.findByText('加载项目详情失败')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /重\s*试/ }));
+
+    expect(await screen.findByText('sha-of-b')).toBeInTheDocument();
+    expect(screen.queryByText('加载项目详情失败')).not.toBeInTheDocument();
   });
 });

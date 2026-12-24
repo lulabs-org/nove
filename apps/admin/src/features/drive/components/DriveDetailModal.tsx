@@ -29,6 +29,8 @@ import {
   UserOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import Alert from 'antd/es/alert';
 import Avatar from 'antd/es/avatar';
 import Badge from 'antd/es/badge';
 import Button from 'antd/es/button';
@@ -42,7 +44,7 @@ import Tag from 'antd/es/tag';
 import Timeline from 'antd/es/timeline';
 import Tooltip from 'antd/es/tooltip';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { driveApi } from '../api/driveApi';
 import type { DriveNode, DriveSpace } from '../model/types';
 import './DriveDetailModal.css';
@@ -79,6 +81,17 @@ interface FileDetailState {
     actor: { username: string | null; email: string | null; id?: string } | null;
     metadata?: Record<string, unknown> | null;
   }>;
+}
+
+const EMPTY_DETAILS: FileDetailState = { bindings: [], audit: [] };
+
+async function fetchDetails(node: DriveNode): Promise<FileDetailState> {
+  const [audit, file, bindings] = await Promise.all([
+    driveApi.listAudit(node.id),
+    node.fileId ? driveApi.getFile(node.fileId) : null,
+    node.fileId ? driveApi.listBindings(node.fileId) : [],
+  ]);
+  return { version: file?.version, bindings, audit };
 }
 
 function formatBytes(value: string | null | undefined): string {
@@ -149,43 +162,28 @@ export function DriveDetailModal({
   onOpenPermissions,
   onDownload,
 }: DriveDetailModalProps) {
-  const [loading, setLoading] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'bindings' | 'audit'>('overview');
-  const [details, setDetails] = useState<FileDetailState>({
-    bindings: [],
-    audit: [],
+  const detailsQuery = useQuery({
+    queryKey: ['drive-node-details', node?.id],
+    queryFn: () => fetchDetails(node!),
+    enabled: open && Boolean(node),
+    // Other users change files too, so always revalidate when the dialog opens.
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   });
+  // No placeholderData: the previous file's details must not appear under the new one.
+  const details = detailsQuery.data ?? EMPTY_DETAILS;
+  const loading = detailsQuery.isFetching;
 
-  const loadDetails = useCallback(async (targetNode: DriveNode) => {
-    setLoading(true);
-    try {
-      const [audit, file, bindings] = await Promise.all([
-        driveApi.listAudit(targetNode.id),
-        targetNode.fileId ? driveApi.getFile(targetNode.fileId) : Promise.resolve(null),
-        targetNode.fileId ? driveApi.listBindings(targetNode.fileId) : Promise.resolve([]),
-      ]);
-      setDetails({
-        version: file?.version,
-        bindings,
-        audit,
-      });
-    } catch {
-      message.error('加载项目详情失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (open && node) {
-      setActiveTab('overview');
-      void loadDetails(node);
-    } else if (!open) {
-      setDetails({ bindings: [], audit: [] });
-      setCopiedKey(null);
-    }
-  }, [open, node, loadDetails]);
+  // Reset per-file UI state during render, so the previous tab never flashes for the new file.
+  const openNodeId = open ? node?.id : undefined;
+  const [prevOpenNodeId, setPrevOpenNodeId] = useState(openNodeId);
+  if (openNodeId !== prevOpenNodeId) {
+    setPrevOpenNodeId(openNodeId);
+    setActiveTab('overview');
+    setCopiedKey(null);
+  }
 
   const handleCopy = (text: string, key: string, label: string) => {
     navigator.clipboard
@@ -314,6 +312,19 @@ export function DriveDetailModal({
         </div>
       </div>
 
+      {detailsQuery.isError && !loading && (
+        <Alert
+          type="error"
+          showIcon
+          title="加载项目详情失败"
+          style={{ marginBottom: 12 }}
+          action={
+            <Button size="small" onClick={() => void detailsQuery.refetch()}>
+              重试
+            </Button>
+          }
+        />
+      )}
       {/* Tabs */}
       <Spin spinning={loading} tip="正在同步详情...">
         <Tabs
@@ -669,7 +680,7 @@ export function DriveDetailModal({
           <Tooltip title="刷新最新信息">
             <Button
               icon={<ReloadOutlined spin={loading} />}
-              onClick={() => void loadDetails(node)}
+              onClick={() => void detailsQuery.refetch()}
             />
           </Tooltip>
         </div>
