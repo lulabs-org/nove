@@ -19,10 +19,12 @@ import Space from 'antd/es/space';
 import Spin from 'antd/es/spin';
 import Tag from 'antd/es/tag';
 import Upload from 'antd/es/upload';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { driveApi } from '../api/driveApi';
 import { toDriveFileReference } from '../lib/driveFileReference';
-import type { DriveNode, DriveSpace } from '../model/types';
+import { driveNodesKey, useDriveNodes, useDriveSpaces } from '../hooks/useDriveQueries';
+import type { DriveNode } from '../model/types';
 import { useProjectCoverUrl } from '../../projects/hooks/useProjectCoverUrl';
 
 const PART_SIZE = 16 * 1024 * 1024;
@@ -112,59 +114,26 @@ export function DriveMediaPicker({
   const maxSizeMb = mediaType === 'image' ? 10 : mediaType === 'video' ? 200 : 20;
   const mediaLabel = mediaType === 'image' ? '图片' : mediaType === 'video' ? '视频' : '文件';
   const [open, setOpen] = useState(false);
-  const [spaces, setSpaces] = useState<DriveSpace[]>([]);
-  const [spaceId, setSpaceId] = useState<string>();
-  const [nodes, setNodes] = useState<DriveNode[]>([]);
+  const queryClient = useQueryClient();
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string>();
   const [path, setPath] = useState<DriveNode[]>([]);
-  const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const previewUrl = useProjectCoverUrl(value);
   const parentId = path.at(-1)?.id ?? null;
 
-  const organizationSpaces = useMemo(
-    () => spaces.filter((space) => space.type === 'ORG' && space.orgId === orgId),
-    [orgId, spaces]
+  const spacesQuery = useDriveSpaces({ enabled: open });
+  const organizationSpaces = (spacesQuery.data ?? []).filter(
+    (space) => space.type === 'ORG' && space.orgId === orgId
   );
+  const spaceId = (
+    organizationSpaces.find((space) => space.id === selectedSpaceId) ?? organizationSpaces[0]
+  )?.id;
 
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    driveApi
-      .listSpaces()
-      .then((items) => {
-        setSpaces(items);
-        const organizationSpace = items.find(
-          (space) => space.type === 'ORG' && space.orgId === orgId
-        );
-        setSpaceId((current) =>
-          current && items.some((space) => space.id === current) ? current : organizationSpace?.id
-        );
-      })
-      .catch(() => message.error('读取组织云盘失败'))
-      .finally(() => setLoading(false));
-  }, [open, orgId]);
-
-  const loadNodes = useCallback(async () => {
-    if (!open || !spaceId) {
-      setNodes([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const result = await driveApi.listNodes(spaceId, parentId);
-      setNodes(
-        result.items.filter((node) => node.type === 'FOLDER' || isAllowedMedia(node, mediaType))
-      );
-    } catch {
-      message.error('读取云盘目录失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [open, parentId, spaceId, mediaType]);
-
-  useEffect(() => {
-    void loadNodes();
-  }, [loadNodes]);
+  const nodesQuery = useDriveNodes(spaceId, parentId, { enabled: open });
+  const nodes = (nodesQuery.data?.items ?? []).filter(
+    (node) => node.type === 'FOLDER' || isAllowedMedia(node, mediaType)
+  );
+  const loading = spacesQuery.isFetching || nodesQuery.isFetching;
 
   const selectImage = (node: DriveNode) => {
     if (!node.fileId) return;
@@ -216,6 +185,8 @@ export function DriveMediaPicker({
       message.error(error instanceof Error ? error.message : `${label}上传失败`);
     } finally {
       setUploading(false);
+      // Also after a failure: the target folder may already have been created.
+      void queryClient.invalidateQueries({ queryKey: driveNodesKey(spaceId) });
     }
     return Upload.LIST_IGNORE;
   };
@@ -288,7 +259,7 @@ export function DriveMediaPicker({
             value={spaceId}
             options={organizationSpaces.map((space) => ({ value: space.id, label: space.name }))}
             onChange={(nextSpaceId) => {
-              setSpaceId(nextSpaceId);
+              setSelectedSpaceId(nextSpaceId);
               setPath([]);
             }}
             style={{ width: 240, marginBottom: 16 }}

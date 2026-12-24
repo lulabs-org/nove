@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DriveMediaPicker } from './DriveMediaPicker';
 
@@ -19,6 +19,56 @@ vi.mock('../api/driveApi', () => ({
     ...mocks,
   },
 }));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+const folder = (id: string, name: string) => ({ id, name, type: 'FOLDER', fileId: null });
+const image = (id: string, name: string) => ({
+  id,
+  name,
+  type: 'FILE',
+  fileId: `file-${id}`,
+  contentType: 'image/png',
+  fileStatus: 'ACTIVE',
+});
+const page = (...items: Array<ReturnType<typeof folder> | ReturnType<typeof image>>) => ({
+  items,
+  nextCursor: null,
+});
+
+function stallFolders() {
+  const a = deferred<ReturnType<typeof page>>();
+  const b = deferred<ReturnType<typeof page>>();
+  mocks.listNodes.mockImplementation((_spaceId: string, parentId: string | null) => {
+    if (parentId === 'a') return a.promise;
+    if (parentId === 'b') return b.promise;
+    return Promise.resolve(page(folder('a', '目录A'), folder('b', '目录B')));
+  });
+  return { a, b };
+}
+
+async function openFolder(name: string) {
+  const row = (await screen.findByText(name)).closest<HTMLElement>('.project-cover-file-item')!;
+  fireEvent.click(within(row).getByRole('button', { name: /打\s*开/ }));
+}
+
+async function switchFromAToB() {
+  fireEvent.click(screen.getByRole('button', { name: /从云盘选择/ }));
+  await openFolder('目录A');
+  fireEvent.click(screen.getByRole('button', { name: '组织云盘' }));
+  await openFolder('目录B');
+  await waitFor(() => expect(mocks.listNodes).toHaveBeenLastCalledWith('space-1', 'b'));
+}
+
+const isLoading = () => document.querySelector('.ant-spin-spinning') !== null;
 
 function renderPicker(onChange = vi.fn(), mediaType: 'image' | 'video' | 'document' = 'image') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -157,6 +207,7 @@ describe('Product media picker', () => {
       const onChange = renderPicker(vi.fn(), mediaType);
       fireEvent.click(screen.getByRole('button', { name: /上传到云盘/ }));
       await screen.findByText('当前目录没有' + (mediaType === 'image' ? '图片' : '视频'));
+      await waitFor(() => expect(isLoading()).toBe(false));
       const file = new File(['abc'], mediaType === 'image' ? 'cover.png' : 'demo.mp4', {
         type: mediaType === 'image' ? 'image/png' : 'video/mp4',
       });
@@ -183,4 +234,45 @@ describe('Product media picker', () => {
       ]);
     }
   );
+
+  it('keeps the current folder when an earlier folder request answers late', async () => {
+    const { a, b } = stallFolders();
+    const onChange = renderPicker();
+    await switchFromAToB();
+
+    await act(async () => b.resolve(page(image('b-1', 'b.png'))));
+    expect(await screen.findByText('b.png')).toBeInTheDocument();
+    await act(async () => a.resolve(page(image('a-1', 'a.png'))));
+
+    expect(screen.queryByText('a.png')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    expect(onChange).toHaveBeenCalledWith('drive://file/file-b-1');
+  });
+
+  it('keeps loading the current folder when an earlier request finishes first', async () => {
+    const { a, b } = stallFolders();
+    renderPicker();
+    await switchFromAToB();
+
+    await act(async () => a.resolve(page(image('a-1', 'a.png'))));
+
+    expect(screen.queryByText('a.png')).not.toBeInTheDocument();
+    expect(isLoading()).toBe(true);
+
+    await act(async () => b.resolve(page(image('b-1', 'b.png'))));
+    expect(await screen.findByText('b.png')).toBeInTheDocument();
+    await waitFor(() => expect(isLoading()).toBe(false));
+  });
+
+  it('does not keep the previous folder on screen when loading fails', async () => {
+    const { b } = stallFolders();
+    renderPicker();
+    fireEvent.click(screen.getByRole('button', { name: /从云盘选择/ }));
+    await openFolder('目录B');
+
+    await act(async () => b.reject(new Error('network')));
+
+    await waitFor(() => expect(isLoading()).toBe(false));
+    expect(screen.queryByText('目录A')).not.toBeInTheDocument();
+  });
 });
