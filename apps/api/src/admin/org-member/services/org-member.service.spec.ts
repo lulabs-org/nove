@@ -467,6 +467,9 @@ describe('OrgMemberService.listMembers', () => {
 
 describe('OrgMemberService.updateMemberDepartments', () => {
   it.each([
+    { primaryDeptId: null, departmentIds: undefined, expected: null },
+    { primaryDeptId: 'B', departmentIds: undefined, expected: 'B' },
+    { primaryDeptId: 'C', departmentIds: undefined, expected: 'invalid' },
     { primaryDeptId: null, departmentIds: ['A', 'B'], expected: null },
     { primaryDeptId: null, departmentIds: ['B'], expected: null },
     { primaryDeptId: undefined, departmentIds: ['A'], expected: 'A' },
@@ -484,6 +487,9 @@ describe('OrgMemberService.updateMemberDepartments', () => {
           findMany: jest
             .fn()
             .mockResolvedValue([{ deptId: 'A' }, { deptId: 'B' }]),
+          updateMany: jest
+            .fn()
+            .mockResolvedValue({ count: primaryDeptId === 'C' ? 0 : 1 }),
           deleteMany: jest.fn(),
           create: jest.fn(),
         },
@@ -497,14 +503,35 @@ describe('OrgMemberService.updateMemberDepartments', () => {
         } as unknown as PrismaService,
       );
 
-      await service.updateMemberDepartments('m', {
+      const result = service.updateMemberDepartments('m', {
         primaryDeptId,
         departmentIds,
       });
+      if (expected === 'invalid') {
+        await expect(result).rejects.toThrow(BadRequestException);
+        expect(tx.orgMember.update).not.toHaveBeenCalled();
+        return;
+      }
+      await result;
       expect(tx.orgMember.update).toHaveBeenCalledWith({
         where: { id: 'm' },
         data: { primaryDeptId: expected },
       });
+      if (departmentIds === undefined) {
+        expect(tx.memberDepartment.deleteMany).not.toHaveBeenCalled();
+        expect(tx.memberDepartment.create).not.toHaveBeenCalled();
+        expect(tx.memberDepartment.updateMany).toHaveBeenCalledWith({
+          where: { memberId: 'm', isPrimary: true, deletedAt: null },
+          data: { isPrimary: false },
+        });
+        if (expected !== null) {
+          expect(tx.memberDepartment.updateMany).toHaveBeenCalledWith({
+            where: { memberId: 'm', deptId: expected, deletedAt: null },
+            data: { isPrimary: true },
+          });
+        }
+        return;
+      }
       expect(tx.memberDepartment.create).toHaveBeenCalledTimes(
         departmentIds.length,
       );
