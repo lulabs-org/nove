@@ -262,13 +262,20 @@ export function PlatformUserManagement() {
       dataIndex: 'ptUnionId',
       key: 'ptUnionId',
       width: 200,
-      ellipsis: true,
+      // 不使用列级 ellipsis: true —— 它会对 <td> 应用 overflow:hidden,
+      // 长 ID 时跟在文本后的复制图标会被裁切。改为单元格内 flex 容器,
+      // 由 antd Typography 自带的 ellipsis(JS 测量模式,与 copyable 共存时
+      // 自动启用)负责截断文本并保留复制按钮;tooltip 仅在截断时展示完整 ID。
       render: (val: string) => (
-        <Tooltip title={val}>
-          <Text copyable style={{ fontSize: 12, color: '#646a73' }}>
+        <div className="platform-user-id-cell">
+          <Text
+            ellipsis={{ tooltip: val }}
+            copyable={{ text: val, tooltips: ['复制', '已复制'] }}
+            style={{ fontSize: 12, color: '#646a73' }}
+          >
             {val}
           </Text>
-        </Tooltip>
+        </div>
       ),
     },
     {
