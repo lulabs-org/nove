@@ -260,6 +260,27 @@ describe('DrivePermissionModal', () => {
     expect(await screen.findByText(EMPTY_TEXT)).toBeInTheDocument();
   });
 
+  it('shows a grant added while the initial list request is still pending', async () => {
+    const initial = deferred<ReturnType<typeof roleGrant>[]>();
+    mocks.listGrants
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValue([roleGrant('grant-new', 'role-new')]);
+    mocks.putGrant.mockResolvedValue({ id: 'grant-new' });
+    const user = userEvent.setup();
+    renderModal();
+
+    await user.click(screen.getByText('全体成员'));
+    await user.click(screen.getByRole('button', { name: /添加授权规则/ }));
+    await waitFor(() => expect(mocks.putGrant).toHaveBeenCalledTimes(1));
+
+    // The initial request read the list before the grant was written.
+    await act(async () => initial.resolve([]));
+
+    expect(await screen.findByText('角色 role-new')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
+    expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+  });
+
   it('revokes the grant of the current node after a late response', async () => {
     const { a, b } = stallGrants();
     mocks.deleteGrant.mockResolvedValue(undefined);

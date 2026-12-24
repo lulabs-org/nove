@@ -325,7 +325,10 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
       if (principalType !== 'ORG') {
         setSelectedPrincipalId('');
       }
-      await queryClient.invalidateQueries({ queryKey: ['drive-node-grants', node.id] });
+      const queryKey = ['drive-node-grants', node.id];
+      // Invalidation alone would reuse a pending first load that may predate this grant.
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
     } catch (error: unknown) {
       const err = error as { response?: { data?: { message?: string } } };
       const errorMsg = err.response?.data?.message || '保存授权失败';
