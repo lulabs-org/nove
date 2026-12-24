@@ -207,6 +207,7 @@ describe('Product media picker', () => {
       const onChange = renderPicker(vi.fn(), mediaType);
       fireEvent.click(screen.getByRole('button', { name: /上传到云盘/ }));
       await screen.findByText('当前目录没有' + (mediaType === 'image' ? '图片' : '视频'));
+      await waitFor(() => expect(isLoading()).toBe(false));
       const file = new File(['abc'], mediaType === 'image' ? 'cover.png' : 'demo.mp4', {
         type: mediaType === 'image' ? 'image/png' : 'video/mp4',
       });
@@ -263,7 +264,7 @@ describe('Product media picker', () => {
     await waitFor(() => expect(isLoading()).toBe(false));
   });
 
-  it('shows a retryable error instead of the previous folder when loading fails', async () => {
+  it('does not keep the previous folder on screen when loading fails', async () => {
     const { b } = stallFolders();
     renderPicker();
     fireEvent.click(screen.getByRole('button', { name: /从云盘选择/ }));
@@ -271,25 +272,7 @@ describe('Product media picker', () => {
 
     await act(async () => b.reject(new Error('network')));
 
-    expect(await screen.findByText('读取云盘目录失败')).toBeInTheDocument();
+    await waitFor(() => expect(isLoading()).toBe(false));
     expect(screen.queryByText('目录A')).not.toBeInTheDocument();
-    expect(screen.queryByText('当前目录没有图片')).not.toBeInTheDocument();
-
-    mocks.listNodes.mockResolvedValue(page(image('b-1', 'b.png')));
-    fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
-    expect(await screen.findByText('b.png')).toBeInTheDocument();
-    expect(screen.queryByText('读取云盘目录失败')).not.toBeInTheDocument();
-  });
-
-  it('does not report a missing drive when the space list fails to load', async () => {
-    mocks.listSpaces.mockRejectedValueOnce(new Error('network'));
-    renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: /从云盘选择/ }));
-
-    expect(await screen.findByText('读取组织云盘失败')).toBeInTheDocument();
-    expect(screen.queryByText('当前组织没有可用的云盘空间')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
-    expect(await screen.findByText('cover.png')).toBeInTheDocument();
   });
 });

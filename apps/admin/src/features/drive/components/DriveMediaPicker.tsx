@@ -130,7 +130,7 @@ export function DriveMediaPicker({
   )?.id;
 
   const nodesQuery = useDriveNodes(spaceId, parentId, { enabled: open });
-  const nodes = nodesQuery.data?.items.filter(
+  const nodes = (nodesQuery.data?.items ?? []).filter(
     (node) => node.type === 'FOLDER' || isAllowedMedia(node, mediaType)
   );
   const loading = spacesQuery.isFetching || nodesQuery.isFetching;
@@ -266,18 +266,7 @@ export function DriveMediaPicker({
             aria-label="选择组织云盘"
           />
         ) : null}
-        {spacesQuery.isError ? (
-          <Alert
-            type="error"
-            showIcon
-            title="读取组织云盘失败"
-            action={
-              <Button size="small" onClick={() => void spacesQuery.refetch()}>
-                重试
-              </Button>
-            }
-          />
-        ) : !loading && organizationSpaces.length === 0 ? (
+        {!loading && organizationSpaces.length === 0 ? (
           <Alert type="warning" showIcon title="当前组织没有可用的云盘空间" />
         ) : (
           <>
@@ -326,18 +315,7 @@ export function DriveMediaPicker({
             </div>
             <Spin spinning={loading}>
               <div className="project-cover-file-list">
-                {nodesQuery.isError ? (
-                  <Alert
-                    type="error"
-                    showIcon
-                    title="读取云盘目录失败"
-                    action={
-                      <Button size="small" onClick={() => void nodesQuery.refetch()}>
-                        重试
-                      </Button>
-                    }
-                  />
-                ) : !nodes ? null : nodes.length === 0 ? (
+                {nodes.length === 0 ? (
                   <Empty
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
                     description={`当前目录没有${mediaLabel}`}
