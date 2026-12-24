@@ -290,9 +290,9 @@ export function OrgMemberManagement() {
     enabled: canReadRoles,
   });
 
-  const { data: leaderMemberList, isFetching: leaderMembersFetching } = useQuery({
+  const { data: leaderMemberList = [], isFetching: leaderMembersFetching } = useQuery({
     queryKey: ['org-department-leaders', currentOrgId],
-    queryFn: () => orgMemberApi.list(currentOrgId!, { page: 1, pageSize: 1000 }),
+    queryFn: () => orgMemberApi.listAll(currentOrgId!),
     enabled: !!currentOrgId && departmentModalOpen,
   });
 
@@ -312,7 +312,7 @@ export function OrgMemberManagement() {
   );
   const leaderOptions = useMemo(
     () =>
-      (leaderMemberList?.data || [])
+      leaderMemberList
         .filter((member) => member.status === 'INVITED' || member.status === 'ACTIVE')
         .map((member) => {
           const name = getMemberName(member);
