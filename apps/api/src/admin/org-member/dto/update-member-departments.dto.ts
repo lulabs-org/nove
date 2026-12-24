@@ -3,12 +3,14 @@ import { IsString, IsOptional, IsArray, IsBoolean } from 'class-validator';
 
 export class UpdateMemberDepartmentsDto {
   @ApiPropertyOptional({
-    description: '主要部门 ID',
+    description: '主部门 ID，传 null 清空，省略则保持不变',
+    type: String,
+    nullable: true,
     example: 'clx0987654321fedcba',
   })
   @IsOptional()
   @IsString()
-  primaryDeptId?: string;
+  primaryDeptId?: string | null;
 
   @ApiPropertyOptional({
     description: '部门 ID 列表（设置成员所属的所有部门，包括主部门）',
