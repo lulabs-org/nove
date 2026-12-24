@@ -21,10 +21,9 @@ import { HttpModule } from '@nestjs/axios';
 import { DriveModule } from '@/drive/drive.module';
 import { MinuteFileDriveService } from './services/minute-file-drive.service';
 import { MinuteImportService } from './services/minute-import.service';
-import { LarkModule } from '@/lark/lark.module';
 
 @Module({
-  imports: [PrismaModule, LlmModule, HttpModule, DriveModule, LarkModule],
+  imports: [PrismaModule, LlmModule, HttpModule, DriveModule],
   controllers: [
     MinuteController,
     MinuteSummaryController,

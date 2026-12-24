@@ -42,12 +42,9 @@ src/minute/
 | `GET` | `/minutes` | `minute:read` | 查询当前组织下的纪要列表 |
 | `GET` | `/minutes/:id` | `minute:read` | 获取单个纪要详情 |
 | `POST` | `/minutes` | `minute:create` | 创建纪要记录并关联所属会议 |
-| `POST` | `/minutes/import` | `meeting:read` + `minute:create`（覆盖时另需 `minute:update`） | 导入调用方已获准取得的逐字稿并关联到明确指定的会议；支持结构化 `segments` 与导出 TXT，按 `(sourcePlatform, externalRecordId, meetingId)` 幂等去重 |
-| `POST` | `/minutes/import/file` | `meeting:read` + `minute:create`（覆盖时另需 `minute:update`） | 通过 `multipart/form-data` 直接上传飞书妙记 `.txt` 文件并导入关联到已有会议 |
+| `POST` | `/minutes/import` | `meeting:read` + `minute:create`（覆盖时另需 `minute:update`） | 导入第三方（如飞书妙记）逐字稿并关联到已有会议，支持结构化 `segments` 与导出 TXT，按 `(sourcePlatform, externalRecordId, meetingId)` 幂等去重 |
 | `PATCH` | `/minutes/:id` | `minute:update` | 更新纪要信息 |
 | `DELETE` | `/minutes/:id` | `minute:delete` | 删除纪要记录 |
-
-飞书妙记可直接读取：传入 `minuteToken` 后，接口使用当前组织在 Nove 集成设置中配置的飞书企业应用凭证调用妙记转写 API；也可继续传入 TXT 或结构化 `segments` 手动导入。企业应用必须由管理员开通“导出文字转录”权限并配置相应的数据访问范围，且目标妙记必须在应用可访问范围内。`tenant_access_token` 不会自动获得全公司所有用户的妙记权限；权限不足会返回明确错误。调用者还需确保有权将这些内容导入 Nove。
 
 ### 2. 全文总结 (`/minutes/:minuteId/summary`)
 

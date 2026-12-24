@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -22,24 +22,6 @@ import {
 import { MeetingPlatform } from '@/generated/prisma/client';
 
 export type MinuteImportDuplicateStrategy = 'skip' | 'replace';
-
-export interface UploadedTranscriptFile {
-  originalname?: string;
-  mimetype?: string;
-  size?: number;
-  buffer?: Buffer;
-}
-
-function parseFormBoolean({ value }: { value: unknown }): unknown {
-  if (value === true || value === 'true') return true;
-  if (value === false || value === 'false') return false;
-  if (value === '' || value === undefined || value === null) return undefined;
-  return value;
-}
-
-function emptyToUndefined({ value }: { value: unknown }): unknown {
-  return value === '' ? undefined : value;
-}
 
 export class ImportTranscriptSegmentDto {
   @ApiProperty({ description: '片段开始时间（毫秒）', example: 0 })
@@ -108,26 +90,13 @@ export class ImportMinuteTranscriptDto {
   @IsEnum(MeetingPlatform)
   sourcePlatform?: MeetingPlatform = MeetingPlatform.FEISHU;
 
-  @ApiPropertyOptional({
-    description:
-      '外部记录唯一标识（如飞书妙记 minute_token）；使用 minuteToken 从已配置的组织级飞书应用拉取时可省略',
+  @ApiProperty({
+    description: '外部记录唯一标识（如飞书妙记 minute_token）',
     maxLength: 100,
   })
-  @IsOptional()
   @IsString()
   @Length(1, 100)
-  externalRecordId?: string;
-
-  @ApiPropertyOptional({
-    description:
-      '飞书妙记 token（24 位）；提供后，使用当前组织已配置的飞书企业应用读取逐字稿，仍受应用已获批权限和数据范围限制',
-    minLength: 24,
-    maxLength: 24,
-  })
-  @IsOptional()
-  @IsString()
-  @Length(24, 24)
-  minuteToken?: string;
+  externalRecordId: string;
 
   @ApiPropertyOptional({
     description: '结构化逐字稿片段（与 rawText 二选一，优先使用）',
@@ -245,90 +214,4 @@ export class ImportMinuteTranscriptResponseDto {
     type: [MinuteImportParseWarningDto],
   })
   parseWarnings: MinuteImportParseWarningDto[];
-}
-
-export class ImportMinuteTxtFileDto {
-  @ApiProperty({ description: '目标 Nove 会议 ID（CUID）' })
-  @Matches(/^c[a-z0-9]{24}$/i, { message: 'meetingId 必须是合法的 CUID' })
-  meetingId: string;
-
-  @ApiPropertyOptional({
-    description: '转写来源平台，默认 FEISHU',
-    enum: MeetingPlatform,
-    default: MeetingPlatform.FEISHU,
-  })
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsEnum(MeetingPlatform)
-  sourcePlatform?: MeetingPlatform = MeetingPlatform.FEISHU;
-
-  @ApiProperty({
-    description: '外部记录唯一标识（如飞书妙记 minute_token）',
-    maxLength: 100,
-  })
-  @IsString()
-  @Length(1, 100)
-  externalRecordId: string;
-
-  @ApiPropertyOptional({
-    description:
-      'TXT 解析遇到缺少时间戳或无法识别的行时是否允许继续导入并输出 parseWarnings；默认 false',
-    default: false,
-  })
-  @IsOptional()
-  @Transform(parseFormBoolean)
-  @IsBoolean()
-  allowPartialTxtParse?: boolean = false;
-
-  @ApiPropertyOptional({
-    description: '源平台妙记链接（仅作溯源记录，不存储授权凭据）',
-    maxLength: 1000,
-  })
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
-  @MaxLength(1000)
-  sourceUrl?: string;
-
-  @ApiPropertyOptional({ description: '录制开始时间（用于核对目标会议时间）' })
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @Type(() => Date)
-  @IsDate()
-  startAt?: Date;
-
-  @ApiPropertyOptional({ description: '录制结束时间' })
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @Type(() => Date)
-  @IsDate()
-  endAt?: Date;
-
-  @ApiPropertyOptional({ description: '转写语言', default: 'zh-CN' })
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsString()
-  @MaxLength(20)
-  language?: string = 'zh-CN';
-
-  @ApiPropertyOptional({
-    description:
-      '重复导入同一会议的同一外部记录时的策略：skip 跳过，replace 覆盖更新',
-    enum: ['skip', 'replace'],
-    default: 'skip',
-  })
-  @IsOptional()
-  @Transform(emptyToUndefined)
-  @IsIn(['skip', 'replace'])
-  onDuplicate?: MinuteImportDuplicateStrategy = 'skip';
-
-  @ApiPropertyOptional({
-    description:
-      '当 startAt 与目标会议时间偏差超过 6 小时时是否仍允许强制导入；默认 false',
-    default: false,
-  })
-  @IsOptional()
-  @Transform(parseFormBoolean)
-  @IsBoolean()
-  allowTimeMismatch?: boolean = false;
 }

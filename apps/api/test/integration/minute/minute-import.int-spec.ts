@@ -399,42 +399,4 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
       user: null,
     });
   });
-
-  it('imports a real uploaded .txt file via multipart POST /minutes/import/file', async () => {
-    const token = `obcn_file_${fixture.slice(0, 10)}`;
-    const txtContent = [
-      '2026年12月11日 下午 8:52|14秒',
-      '',
-      '关键词:',
-      '',
-      '',
-      '文字记录:',
-      '说话人 1 00:01 ',
-      '你好，这里是文件上传测试。',
-    ].join('\n');
-
-    const res = await http
-      .post('/minutes/import/file')
-      .field('meetingId', secondFeishuMeetingId)
-      .field('externalRecordId', token)
-      .attach('file', Buffer.from(txtContent, 'utf8'), 'feishu-export.txt')
-      .expect(200);
-
-    const body = res.body as ImportMinuteTranscriptResponseDto;
-    expect(body).toMatchObject({
-      status: 'created',
-      meetingId: secondFeishuMeetingId,
-      sourcePlatform: MeetingPlatform.FEISHU,
-      externalRecordId: token,
-      segmentCount: 1,
-      parseWarnings: [],
-    });
-
-    const transcriptRes = await http
-      .get(`/minutes/${body.minuteId}/transcript/text`)
-      .expect(200);
-    expect((transcriptRes.body as { text: string }).text).toBe(
-      '说话人 1(00:00:01): 你好，这里是文件上传测试。',
-    );
-  });
 });

@@ -26,7 +26,6 @@ describe('MinuteImportService', () => {
 
   let prisma: {
     meeting: { findFirst: jest.Mock };
-    minute: { findFirst: jest.Mock };
     $transaction: jest.Mock;
   };
   let service: MinuteImportService;
@@ -51,7 +50,6 @@ describe('MinuteImportService', () => {
   beforeEach(() => {
     prisma = {
       meeting: { findFirst: jest.fn() },
-      minute: { findFirst: jest.fn() },
       $transaction: jest.fn(),
     };
     service = new MinuteImportService(prisma as unknown as PrismaService);
@@ -126,10 +124,17 @@ describe('MinuteImportService', () => {
       startAt: new Date('2026-12-01T08:00:00Z'),
       scheduledStartAt: null,
     });
-    prisma.minute.findFirst.mockResolvedValueOnce({
-      id: 'minute_other',
-      meetingId: 'c999999999999999999999999',
-    });
+    const tx = {
+      minute: {
+        findFirst: jest.fn().mockResolvedValueOnce({
+          id: 'minute_other',
+          meetingId: 'c999999999999999999999999',
+        }),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (fn: (client: typeof tx) => unknown) => fn(tx),
+    );
 
     await expect(
       service.importTranscript(baseDto(), orgId, authWithCreate),
@@ -143,11 +148,24 @@ describe('MinuteImportService', () => {
       startAt: new Date('2026-12-01T08:00:00Z'),
       scheduledStartAt: null,
     });
-    prisma.minute.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
-      id: 'minute_existing',
-      metadata: {},
-      transcripts: [{ id: 'transcript_existing', _count: { segments: 12 } }],
-    });
+    const tx = {
+      minute: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'minute_existing',
+            metadata: {},
+            transcripts: [
+              { id: 'transcript_existing', _count: { segments: 12 } },
+            ],
+          }),
+        create: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (fn: (client: typeof tx) => unknown) => fn(tx),
+    );
 
     const result = await service.importTranscript(
       baseDto(),
@@ -164,7 +182,7 @@ describe('MinuteImportService', () => {
       segmentCount: 12,
       parseWarnings: [],
     });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.minute.create).not.toHaveBeenCalled();
   });
 
   it('strips URL query parameters from audit metadata and upserts PlatformUser without binding localUserId', async () => {
@@ -174,15 +192,16 @@ describe('MinuteImportService', () => {
       startAt: new Date('2026-12-01T08:00:00Z'),
       scheduledStartAt: null,
     });
-    prisma.minute.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
 
     const tx = {
       platformUser: {
         upsert: jest.fn().mockResolvedValue({ id: 'pu_1' }),
       },
       minute: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null),
         create: jest.fn().mockResolvedValue({ id: 'minute_new' }),
       },
       transcript: {
@@ -225,39 +244,5 @@ describe('MinuteImportService', () => {
     expect(minuteCreateCalls[0][0].data.metadata.importAudit.sourceUrl).toBe(
       'https://example.feishu.cn/minutes/obcn123456',
     );
-  });
-
-  it('validates uploaded TXT files and rejects empty, non-txt, or binary uploads', async () => {
-    const fileDto = {
-      meetingId,
-      externalRecordId: 'obcn_file_1',
-    };
-
-    await expect(
-      service.importTranscriptTxtFile(
-        fileDto,
-        undefined,
-        orgId,
-        authWithCreate,
-      ),
-    ).rejects.toThrow(BadRequestException);
-
-    await expect(
-      service.importTranscriptTxtFile(
-        fileDto,
-        { originalname: 'notes.pdf', buffer: Buffer.from('hello') },
-        orgId,
-        authWithCreate,
-      ),
-    ).rejects.toThrow(BadRequestException);
-
-    await expect(
-      service.importTranscriptTxtFile(
-        fileDto,
-        { originalname: 'notes.txt', buffer: Buffer.from([0x61, 0x00, 0x62]) },
-        orgId,
-        authWithCreate,
-      ),
-    ).rejects.toThrow(BadRequestException);
   });
 });
