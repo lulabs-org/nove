@@ -656,10 +656,11 @@ export function OrgMemberManagement() {
       [...departmentIds].sort().join() !== previousIds.sort().join();
 
     if (departmentChanged) {
-      await updateDepartmentMutation.mutateAsync({
+      const updated = await updateDepartmentMutation.mutateAsync({
         memberId: detailMember.id,
         data: { primaryDeptId, departmentIds, append: false },
       });
+      setDetailMember(updated);
     }
 
     const latest = await orgMemberApi.getById(detailMember.id);
