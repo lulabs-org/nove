@@ -1,5 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
 import Select from 'antd/es/select';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { orderApi } from '../../orders/api/orderApi';
 import type { RefundOrder } from '../types';
 
@@ -9,35 +10,37 @@ interface Props {
   initialOrder?: RefundOrder | null;
 }
 
-function label(order: { orderCode: string; orderNumber: string; productName?: string | null }) {
+type OrderOption = Pick<RefundOrder, 'id' | 'orderCode' | 'orderNumber'> & {
+  productName?: string | null;
+};
+
+function label(order: OrderOption) {
   return `${order.orderCode} · ${order.orderNumber}${order.productName ? ` · ${order.productName}` : ''}`;
 }
 
 export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
-  const [loading, setLoading] = useState(false);
-  const [orders, setOrders] = useState<
-    Array<{ id: string; orderCode: string; orderNumber: string; productName?: string | null }>
-  >([]);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
 
   useEffect(() => {
-    if (initialOrder)
-      setOrders((items) => [initialOrder, ...items.filter((item) => item.id !== initialOrder.id)]);
-  }, [initialOrder]);
+    const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-  const search = async (keyword?: string) => {
-    setLoading(true);
-    try {
-      const result = await orderApi.list({ page: 1, pageSize: 20, keyword });
-      setOrders(result.data);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // No placeholderData: orders of the previous keyword must not be selectable under the new one.
+  const results = useQuery({
+    queryKey: ['refund-order-options', keyword],
+    queryFn: () => orderApi.list({ page: 1, pageSize: 20, keyword }),
+    enabled: open,
+    staleTime: 30_000,
+  });
 
-  const options = useMemo(
-    () => orders.map((order) => ({ value: order.id, label: label(order) })),
-    [orders]
-  );
+  const orders = new Map<string, OrderOption>();
+  // The linked order may not match a keyword, so only add it to the unfiltered list.
+  if (initialOrder && !keyword) orders.set(initialOrder.id, initialOrder);
+  for (const order of results.data?.data ?? []) orders.set(order.id, order);
+  const options = [...orders.values()].map((order) => ({ value: order.id, label: label(order) }));
 
   return (
     <Select
@@ -46,10 +49,13 @@ export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
       filterOption={false}
       value={value || undefined}
       options={options}
-      loading={loading}
+      loading={results.isFetching}
       placeholder="搜索订单号或客户"
-      onDropdownVisibleChange={(open) => open && orders.length === 0 && void search()}
-      onSearch={(keyword) => void search(keyword)}
+      notFoundContent={
+        results.isFetching ? '搜索中…' : results.isError ? '订单加载失败' : '未找到匹配订单'
+      }
+      onOpenChange={setOpen}
+      onSearch={setSearch}
       onChange={onChange}
     />
   );
