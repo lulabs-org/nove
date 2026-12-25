@@ -1,5 +1,6 @@
 import { RecordingFileType } from '@/generated/prisma/client';
 import { MinuteFileDriveService } from '../services/minute-file-drive.service';
+import { MinuteImportService } from '../services/minute-import.service';
 /* eslint-disable @typescript-eslint/unbound-method */
 import { AuthContext } from '@/auth/types/auth-context.interface';
 import { PATH_METADATA } from '@nestjs/common/constants';
@@ -12,6 +13,7 @@ describe('MinuteController transcript routes', () => {
   let minuteService: { getById: jest.Mock };
   let controller: MinuteController;
   const files = { list: jest.fn(), attach: jest.fn() };
+  const minuteImport = { importTranscript: jest.fn() };
 
   beforeEach(() => {
     transcriptService = {
@@ -25,6 +27,7 @@ describe('MinuteController transcript routes', () => {
       minuteService as unknown as MinuteService,
       transcriptService as unknown as TranscriptService,
       files as unknown as MinuteFileDriveService,
+      minuteImport as unknown as MinuteImportService,
     );
   });
 
