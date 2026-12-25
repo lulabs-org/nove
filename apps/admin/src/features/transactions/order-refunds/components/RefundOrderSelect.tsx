@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import Select from 'antd/es/select';
+import Typography from 'antd/es/typography';
 import { useEffect, useState } from 'react';
 import { orderApi } from '../../orders/api/orderApi';
 import type { RefundOrder } from '../types';
@@ -36,11 +37,19 @@ export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
     staleTime: 30_000,
   });
 
+  // Until the debounce ends, the results still belong to the previous keyword.
+  const debouncing = search.trim() !== keyword;
+  const searching = debouncing || results.isFetching;
+
   const orders = new Map<string, OrderOption>();
-  // The linked order may not match a keyword, so only add it to the unfiltered list.
-  if (initialOrder && !keyword) orders.set(initialOrder.id, initialOrder);
-  for (const order of results.data?.data ?? []) orders.set(order.id, order);
+  if (!debouncing) {
+    // The linked order may not match a keyword, so only add it to the unfiltered list.
+    if (initialOrder && !keyword) orders.set(initialOrder.id, initialOrder);
+    for (const order of results.data?.data ?? []) orders.set(order.id, order);
+  }
   const options = [...orders.values()].map((order) => ({ value: order.id, label: label(order) }));
+
+  const errorText = '订单加载失败';
 
   return (
     <Select
@@ -49,12 +58,23 @@ export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
       filterOption={false}
       value={value || undefined}
       options={options}
-      loading={results.isFetching}
+      loading={searching}
       placeholder="搜索订单号或客户"
-      notFoundContent={
-        results.isFetching ? '搜索中…' : results.isError ? '订单加载失败' : '未找到匹配订单'
-      }
+      notFoundContent={searching ? '搜索中…' : results.isError ? errorText : '未找到匹配订单'}
+      popupRender={(menu) => (
+        <>
+          {menu}
+          {/* notFoundContent is hidden while the linked order or cached orders are listed. */}
+          {!searching && results.isError && options.length > 0 && (
+            <Typography.Text type="danger" style={{ display: 'block', padding: '5px 12px' }}>
+              {errorText}
+            </Typography.Text>
+          )}
+        </>
+      )}
       onOpenChange={setOpen}
+      // Controlled, because antd does not call onSearch when selecting an option clears the input.
+      searchValue={search}
       onSearch={setSearch}
       onChange={onChange}
     />

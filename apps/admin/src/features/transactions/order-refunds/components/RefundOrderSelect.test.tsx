@@ -129,7 +129,7 @@ describe('RefundOrderSelect', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('keeps the label of a searched order after the search resets', async () => {
+  it('keeps the selected label and reopens with the unfiltered list', async () => {
     mocks.list.mockImplementation(({ keyword }: { keyword?: string }) =>
       Promise.resolve({ data: [order(keyword || '2002')] })
     );
@@ -143,6 +143,30 @@ describe('RefundOrderSelect', () => {
     // Outlast the debounce so the options return to the unfiltered list.
     await act(() => new Promise((done) => setTimeout(done, 400)));
     expect(document.querySelector('.ant-select')).toHaveTextContent('NV-1001 · NO-1001');
+    fireEvent.mouseDown(input);
+    expect(await screen.findByText('NV-2002 · NO-2002')).toBeInTheDocument();
+  });
+
+  it('hides the previous results while a new keyword waits for the debounce', async () => {
+    mocks.list.mockImplementation(({ keyword }: { keyword?: string }) =>
+      Promise.resolve({ data: [order(keyword || '2002')] })
+    );
+    const input = mount();
+    fireEvent.mouseDown(input);
+    expect(await screen.findByText('NV-2002 · NO-2002')).toBeInTheDocument();
+    type(input, '1001');
+    expect(screen.queryByText('NV-2002 · NO-2002')).not.toBeInTheDocument();
+    expect(screen.getByText('搜索中…')).toBeInTheDocument();
+    expect(await screen.findByText('NV-1001 · NO-1001')).toBeInTheDocument();
+  });
+
+  it('reports a failed load next to the linked order', async () => {
+    mocks.list.mockRejectedValue(new Error('offline'));
+    fireEvent.mouseDown(mount({ value: '9000', initialOrder: order('9000') }));
+    expect(await screen.findByText('订单加载失败')).toBeInTheDocument();
+    expect(
+      document.querySelector('.ant-select-item-option[title="NV-9000 · NO-9000"]')
+    ).toBeInTheDocument();
   });
 
   it('reports a failed search instead of an empty result', async () => {
