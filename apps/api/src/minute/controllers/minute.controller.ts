@@ -1,7 +1,12 @@
 import { Auth } from '@/auth/decorators/auth.decorator';
 import { AuthContext } from '@/auth/types/auth-context.interface';
 import { MinuteFileDriveService } from '../services/minute-file-drive.service';
+import { MinuteImportService } from '../services/minute-import.service';
 import { AttachMinuteFileDto } from '../dto/minute-file.dto';
+import {
+  ImportMinuteTranscriptDto,
+  ImportMinuteTranscriptResponseDto,
+} from '../dto/minute-import.dto';
 import {
   Controller,
   Get,
@@ -61,7 +66,29 @@ export class MinuteController {
     private readonly minuteService: MinuteService,
     private readonly transcriptService: TranscriptService,
     private readonly minuteFileDriveService: MinuteFileDriveService,
+    private readonly minuteImportService: MinuteImportService,
   ) {}
+
+  @Post('import')
+  @RequireAllPermissions('meeting:read', 'minute:create')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '导入第三方（如飞书妙记）逐字稿并关联到已有会议',
+    description:
+      '支持传入结构化 segments 或飞书妙记导出的 TXT 文本；按 (sourcePlatform, externalRecordId, meetingId) 做幂等去重，覆盖更新需额外具备 minute:update 权限。',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: '导入成功（created / skipped / replaced）',
+    type: ImportMinuteTranscriptResponseDto,
+  })
+  async importMinuteTranscript(
+    @Body() dto: ImportMinuteTranscriptDto,
+    @Auth() auth: AuthContext,
+    @CurrentOrg() orgId: string,
+  ): Promise<ImportMinuteTranscriptResponseDto> {
+    return this.minuteImportService.importTranscript(dto, orgId, auth);
+  }
 
   @Get(':id/files')
   @RequireAllPermissions('minute:read', 'drive:read')

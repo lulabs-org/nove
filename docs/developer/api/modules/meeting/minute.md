@@ -42,7 +42,8 @@ src/minute/
 | `GET` | `/minutes` | `minute:read` | 查询当前组织下的纪要列表 |
 | `GET` | `/minutes/:id` | `minute:read` | 获取单个纪要详情 |
 | `POST` | `/minutes` | `minute:create` | 创建纪要记录并关联所属会议 |
-| `PUT` | `/minutes/:id` | `minute:update` | 更新纪要信息 |
+| `POST` | `/minutes/import` | `meeting:read` + `minute:create`（覆盖时另需 `minute:update`） | 导入第三方（如飞书妙记）逐字稿并关联到已有会议，支持结构化 `segments` 与导出 TXT，按 `(sourcePlatform, externalRecordId, meetingId)` 幂等去重 |
+| `PATCH` | `/minutes/:id` | `minute:update` | 更新纪要信息 |
 | `DELETE` | `/minutes/:id` | `minute:delete` | 删除纪要记录 |
 
 ### 2. 全文总结 (`/minutes/:minuteId/summary`)
