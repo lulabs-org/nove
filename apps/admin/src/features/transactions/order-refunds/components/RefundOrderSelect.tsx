@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import Select from 'antd/es/select';
-import Typography from 'antd/es/typography';
 import { useEffect, useState } from 'react';
 import { orderApi } from '../../orders/api/orderApi';
 import type { RefundOrder } from '../types';
@@ -49,8 +48,6 @@ export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
   }
   const options = [...orders.values()].map((order) => ({ value: order.id, label: label(order) }));
 
-  const errorText = '订单加载失败';
-
   return (
     <Select
       showSearch
@@ -60,18 +57,7 @@ export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
       options={options}
       loading={searching}
       placeholder="搜索订单号或客户"
-      notFoundContent={searching ? '搜索中…' : results.isError ? errorText : '未找到匹配订单'}
-      popupRender={(menu) => (
-        <>
-          {menu}
-          {/* notFoundContent is hidden while the linked order or cached orders are listed. */}
-          {!searching && results.isError && options.length > 0 && (
-            <Typography.Text type="danger" style={{ display: 'block', padding: '5px 12px' }}>
-              {errorText}
-            </Typography.Text>
-          )}
-        </>
-      )}
+      notFoundContent={searching ? '搜索中…' : results.isError ? '订单加载失败' : '未找到匹配订单'}
       onOpenChange={setOpen}
       // Controlled, because antd does not call onSearch when selecting an option clears the input.
       searchValue={search}

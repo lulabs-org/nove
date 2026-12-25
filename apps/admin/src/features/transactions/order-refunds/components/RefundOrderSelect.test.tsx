@@ -160,15 +160,6 @@ describe('RefundOrderSelect', () => {
     expect(await screen.findByText('NV-1001 · NO-1001')).toBeInTheDocument();
   });
 
-  it('reports a failed load next to the linked order', async () => {
-    mocks.list.mockRejectedValue(new Error('offline'));
-    fireEvent.mouseDown(mount({ value: '9000', initialOrder: order('9000') }));
-    expect(await screen.findByText('订单加载失败')).toBeInTheDocument();
-    expect(
-      document.querySelector('.ant-select-item-option[title="NV-9000 · NO-9000"]')
-    ).toBeInTheDocument();
-  });
-
   it('reports a failed search instead of an empty result', async () => {
     mocks.list.mockRejectedValue(new Error('offline'));
     fireEvent.mouseDown(mount());
