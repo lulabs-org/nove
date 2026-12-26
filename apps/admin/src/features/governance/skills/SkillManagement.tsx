@@ -25,9 +25,6 @@ import {
   type SkillVersion,
 } from './skillApi';
 
-const SKILLS_KEY = ['skills'];
-const SKILL_LIST_KEY = [...SKILLS_KEY, 'list'];
-
 const categories: SkillCategory[] = ['MEETING', 'SPEAKER', 'TASK', 'REPORT', 'GENERAL'];
 const statuses: SkillStatus[] = ['ACTIVE', 'DISABLED', 'DEPRECATED'];
 const categoryNames: Record<SkillCategory, string> = {
@@ -71,14 +68,14 @@ export function SkillManagement() {
   };
   // No placeholderData: rows of the previous filters must not be actionable under the new ones.
   const listQuery = useQuery({
-    queryKey: [...SKILL_LIST_KEY, listParams],
+    queryKey: ['skills', 'list', listParams],
     queryFn: () => skillApi.list(listParams),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
 
   const detailQuery = useQuery({
-    queryKey: [...SKILLS_KEY, 'detail', detailId],
+    queryKey: ['skills', 'detail', detailId],
     queryFn: () => skillApi.get(detailId!),
     enabled: Boolean(detailId),
     staleTime: 0,
@@ -92,7 +89,7 @@ export function SkillManagement() {
     if (listQuery.isError) message.error('加载技能列表失败');
   }, [listQuery.isError, listQuery.errorUpdatedAt]);
 
-  const refresh = async (queryKey = SKILLS_KEY) => {
+  const refresh = async (queryKey = ['skills']) => {
     // A first load still in flight would otherwise be reused and miss the change.
     await queryClient.cancelQueries({ queryKey });
     await queryClient.invalidateQueries({ queryKey });
@@ -165,7 +162,7 @@ export function SkillManagement() {
       await skillApi.delete(skill.id);
       message.success('技能已删除');
       setDetailId((current) => (current === skill.id ? undefined : current));
-      await refresh(SKILL_LIST_KEY);
+      await refresh(['skills', 'list']);
     } catch {
       message.error('删除技能失败');
     } finally {
