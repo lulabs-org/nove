@@ -643,21 +643,25 @@ export function OrgMemberManagement() {
         type: values.type,
         orgDisplayName: values.orgDisplayName || undefined,
         employeeNo: values.employeeNo || undefined,
-        primaryDeptId: values.primaryDeptId || undefined,
         externalCompany: values.externalCompany || undefined,
         title: values.title || undefined,
         joinedAt: values.joinedAt ? values.joinedAt.format('YYYY-MM-DD') : undefined,
       },
     });
 
-    await updateDepartmentMutation.mutateAsync({
-      memberId: detailMember.id,
-      data: {
-        primaryDeptId: values.primaryDeptId || undefined,
-        departmentIds,
-        append: false,
-      },
-    });
+    const primaryDeptId = values.primaryDeptId || null;
+    const previousIds = detailMember.departments?.map((dept) => dept.id) || [];
+    const departmentChanged =
+      primaryDeptId !== (displayString(detailMember.primaryDeptId) || null) ||
+      [...departmentIds].sort().join() !== previousIds.sort().join();
+
+    if (departmentChanged) {
+      const updated = await updateDepartmentMutation.mutateAsync({
+        memberId: detailMember.id,
+        data: { primaryDeptId, departmentIds, append: false },
+      });
+      setDetailMember(updated);
+    }
 
     const latest = await orgMemberApi.getById(detailMember.id);
     setDetailMember(latest);

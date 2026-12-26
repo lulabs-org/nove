@@ -464,3 +464,87 @@ describe('OrgMemberService.listMembers', () => {
     );
   });
 });
+
+describe('OrgMemberService.updateMemberDepartments', () => {
+  it.each([
+    { primaryDeptId: null, departmentIds: undefined, expected: null },
+    { primaryDeptId: 'B', departmentIds: undefined, expected: 'B' },
+    { primaryDeptId: 'C', departmentIds: undefined, expected: 'invalid' },
+    { primaryDeptId: null, departmentIds: ['A', 'B'], expected: null },
+    { primaryDeptId: null, departmentIds: ['B'], expected: null },
+    { primaryDeptId: undefined, departmentIds: ['A'], expected: 'A' },
+    { primaryDeptId: 'B', departmentIds: ['A', 'B'], expected: 'B' },
+  ])(
+    'applies $primaryDeptId with $departmentIds',
+    async ({ primaryDeptId, departmentIds, expected }) => {
+      const member = { id: 'm', orgId: 'org', primaryDeptId: 'A' };
+      const repository = {
+        findById: jest.fn().mockResolvedValue(member),
+        findDetailById: jest.fn().mockResolvedValue(member),
+      };
+      const tx = {
+        memberDepartment: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ deptId: 'A' }, { deptId: 'B' }]),
+          updateMany: jest
+            .fn()
+            .mockResolvedValue({ count: primaryDeptId === 'C' ? 0 : 1 }),
+          deleteMany: jest.fn(),
+          create: jest.fn(),
+        },
+        orgMember: { update: jest.fn() },
+      };
+      const service = new OrgMemberService(
+        repository as unknown as OrgMemberRepository,
+        {
+          ...tx,
+          $transaction: (run: (client: typeof tx) => Promise<void>) => run(tx),
+        } as unknown as PrismaService,
+      );
+
+      const result = service.updateMemberDepartments('m', {
+        primaryDeptId,
+        departmentIds,
+      });
+      if (expected === 'invalid') {
+        await expect(result).rejects.toThrow(BadRequestException);
+        expect(tx.orgMember.update).not.toHaveBeenCalled();
+        return;
+      }
+      await result;
+      expect(tx.orgMember.update).toHaveBeenCalledWith({
+        where: { id: 'm' },
+        data: { primaryDeptId: expected },
+      });
+      if (departmentIds === undefined) {
+        expect(tx.memberDepartment.deleteMany).not.toHaveBeenCalled();
+        expect(tx.memberDepartment.create).not.toHaveBeenCalled();
+        expect(tx.memberDepartment.updateMany).toHaveBeenCalledWith({
+          where: { memberId: 'm', isPrimary: true, deletedAt: null },
+          data: { isPrimary: false },
+        });
+        if (expected !== null) {
+          expect(tx.memberDepartment.updateMany).toHaveBeenCalledWith({
+            where: { memberId: 'm', deptId: expected, deletedAt: null },
+            data: { isPrimary: true },
+          });
+        }
+        return;
+      }
+      expect(tx.memberDepartment.create).toHaveBeenCalledTimes(
+        departmentIds.length,
+      );
+      for (const deptId of departmentIds) {
+        expect(tx.memberDepartment.create).toHaveBeenCalledWith({
+          data: {
+            memberId: 'm',
+            orgId: 'org',
+            deptId,
+            isPrimary: deptId === expected,
+          },
+        });
+      }
+    },
+  );
+});

@@ -288,7 +288,8 @@ export class OrgMemberService {
         deptIdsToProcess = departmentIds;
       }
 
-      const finalPrimaryDeptId = primaryDeptId || member.primaryDeptId;
+      const finalPrimaryDeptId =
+        primaryDeptId === undefined ? member.primaryDeptId : primaryDeptId;
 
       if (
         finalPrimaryDeptId &&
@@ -318,6 +319,28 @@ export class OrgMemberService {
         await tx.orgMember.update({
           where: { id: memberId },
           data: { primaryDeptId: finalPrimaryDeptId || null },
+        });
+      });
+    } else if (primaryDeptId !== undefined) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.memberDepartment.updateMany({
+          where: { memberId, isPrimary: true, deletedAt: null },
+          data: { isPrimary: false },
+        });
+        if (primaryDeptId !== null) {
+          const { count } = await tx.memberDepartment.updateMany({
+            where: { memberId, deptId: primaryDeptId, deletedAt: null },
+            data: { isPrimary: true },
+          });
+          if (!count) {
+            throw new BadRequestException(
+              'Primary department must be included in departmentIds',
+            );
+          }
+        }
+        await tx.orgMember.update({
+          where: { id: memberId },
+          data: { primaryDeptId },
         });
       });
     }
