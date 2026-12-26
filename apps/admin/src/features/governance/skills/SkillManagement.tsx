@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Alert from 'antd/es/alert';
 import Button from 'antd/es/button';
 import Drawer from 'antd/es/drawer';
 import Form from 'antd/es/form';
@@ -19,10 +21,12 @@ import {
   type Skill,
   type SkillCategory,
   type SkillDetail,
-  type SkillPage,
   type SkillStatus,
   type SkillVersion,
 } from './skillApi';
+
+const SKILLS_KEY = ['skills'];
+const SKILL_LIST_KEY = [...SKILLS_KEY, 'list'];
 
 const categories: SkillCategory[] = ['MEETING', 'SPEAKER', 'TASK', 'REPORT', 'GENERAL'];
 const statuses: SkillStatus[] = ['ACTIVE', 'DISABLED', 'DEPRECATED'];
@@ -44,14 +48,13 @@ type EditValues = Pick<Skill, 'name' | 'description' | 'category' | 'status'>;
 
 export function SkillManagement() {
   const { checkPermission } = useAuth();
-  const [page, setPage] = useState<SkillPage>({ items: [], total: 0, page: 1, pageSize: 20 });
+  const queryClient = useQueryClient();
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState<SkillCategory>();
   const [status, setStatus] = useState<SkillStatus>();
-  const [loading, setLoading] = useState(false);
-  const [detail, setDetail] = useState<SkillDetail>();
+  const [detailId, setDetailId] = useState<string>();
   const [uploadTarget, setUploadTarget] = useState<SkillDetail | null>();
   const [uploadFile, setUploadFile] = useState<File>();
   const [editOpen, setEditOpen] = useState(false);
@@ -59,40 +62,40 @@ export function SkillManagement() {
   const [uploadForm] = Form.useForm<UploadValues>();
   const [editForm] = Form.useForm<EditValues>();
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setPage(
-        await skillApi.list({
-          page: pageNumber,
-          pageSize,
-          keyword: keyword || undefined,
-          category,
-          status,
-        })
-      );
-    } catch {
-      message.error('加载技能列表失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [pageNumber, pageSize, keyword, category, status]);
+  const listParams = {
+    page: pageNumber,
+    pageSize,
+    keyword: keyword || undefined,
+    category,
+    status,
+  };
+  // No placeholderData: rows of the previous filters must not be actionable under the new ones.
+  const listQuery = useQuery({
+    queryKey: [...SKILL_LIST_KEY, listParams],
+    queryFn: () => skillApi.list(listParams),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+
+  const detailQuery = useQuery({
+    queryKey: [...SKILLS_KEY, 'detail', detailId],
+    queryFn: () => skillApi.get(detailId!),
+    enabled: Boolean(detailId),
+    staleTime: 0,
+    // Never reopen with cached details: the edit form would start from outdated values.
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const detail = detailQuery.data;
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (listQuery.isError) message.error('加载技能列表失败');
+  }, [listQuery.isError, listQuery.errorUpdatedAt]);
 
-  const openDetail = async (id: string) => {
-    try {
-      setDetail(await skillApi.get(id));
-    } catch {
-      message.error('加载技能详情失败');
-    }
-  };
-
-  const refresh = async (id?: string) => {
-    await load();
-    if (id) await openDetail(id);
+  const refresh = async (queryKey = SKILLS_KEY) => {
+    // A first load still in flight would otherwise be reused and miss the change.
+    await queryClient.cancelQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey });
   };
 
   const submitUpload = async (values: UploadValues) => {
@@ -105,7 +108,7 @@ export function SkillManagement() {
       setUploadTarget(undefined);
       setUploadFile(undefined);
       uploadForm.resetFields();
-      await refresh(targetId);
+      await refresh();
     } catch {
       message.error('上传失败，请检查 Zip 包、技能编码和版本号');
     } finally {
@@ -120,7 +123,7 @@ export function SkillManagement() {
       await skillApi.update(detail.id, values);
       message.success('技能信息已更新');
       setEditOpen(false);
-      await refresh(detail.id);
+      await refresh();
     } catch {
       message.error('更新技能失败');
     } finally {
@@ -134,7 +137,7 @@ export function SkillManagement() {
     try {
       await skillApi.activate(detail.id, version);
       message.success('当前版本已切换');
-      await refresh(detail.id);
+      await refresh();
     } catch {
       message.error('切换版本失败');
     } finally {
@@ -148,7 +151,7 @@ export function SkillManagement() {
     try {
       await skillApi.deleteVersion(detail.id, version);
       message.success('版本已删除');
-      await refresh(detail.id);
+      await refresh();
     } catch {
       message.error('删除版本失败');
     } finally {
@@ -161,8 +164,8 @@ export function SkillManagement() {
     try {
       await skillApi.delete(skill.id);
       message.success('技能已删除');
-      setDetail(undefined);
-      await load();
+      setDetailId((current) => (current === skill.id ? undefined : current));
+      await refresh(SKILL_LIST_KEY);
     } catch {
       message.error('删除技能失败');
     } finally {
@@ -239,12 +242,12 @@ export function SkillManagement() {
       </Space>
       <Table<Skill>
         rowKey="id"
-        loading={loading}
-        dataSource={page.items}
+        loading={listQuery.isFetching}
+        dataSource={listQuery.data?.items ?? []}
         pagination={{
           current: pageNumber,
           pageSize,
-          total: page.total,
+          total: listQuery.data?.total ?? 0,
           showSizeChanger: true,
           onChange: (next, size) => {
             setPageNumber(next);
@@ -256,7 +259,7 @@ export function SkillManagement() {
             title: '名称',
             dataIndex: 'name',
             render: (name: string, skill: Skill) => (
-              <Button type="link" onClick={() => void openDetail(skill.id)}>
+              <Button type="link" onClick={() => setDetailId(skill.id)}>
                 {name}
               </Button>
             ),
@@ -279,7 +282,7 @@ export function SkillManagement() {
             title: '操作',
             render: (_: unknown, skill: Skill) => (
               <Space>
-                <Button size="small" onClick={() => void openDetail(skill.id)}>
+                <Button size="small" onClick={() => setDetailId(skill.id)}>
                   查看版本
                 </Button>
                 {checkPermission(PERMISSIONS.SKILL.DELETE) && (
@@ -298,16 +301,18 @@ export function SkillManagement() {
         ]}
       />
       <Drawer
-        title={detail?.name}
-        open={!!detail}
+        title={detail?.name ?? '技能详情'}
+        open={!!detailId}
+        loading={detailQuery.isLoading}
         size={760}
-        onClose={() => setDetail(undefined)}
+        onClose={() => setDetailId(undefined)}
         extra={
           detail && (
             <Space>
               {checkPermission(PERMISSIONS.SKILL.UPDATE) && (
                 <>
                   <Button
+                    disabled={detailQuery.isFetching}
                     onClick={() => {
                       editForm.setFieldsValue({
                         name: detail.name,
@@ -336,6 +341,23 @@ export function SkillManagement() {
           )
         }
       >
+        {detailQuery.isError && (
+          <Alert
+            type="error"
+            showIcon
+            title="加载技能详情失败"
+            style={{ marginBottom: 16 }}
+            action={
+              <Button
+                size="small"
+                loading={detailQuery.isFetching}
+                onClick={() => void detailQuery.refetch()}
+              >
+                重试
+              </Button>
+            }
+          />
+        )}
         {detail && (
           <>
             <Typography.Paragraph>
@@ -352,6 +374,7 @@ export function SkillManagement() {
             </Typography.Paragraph>
             <Table<SkillVersion>
               rowKey="id"
+              loading={detailQuery.isFetching}
               dataSource={detail.versions}
               pagination={false}
               columns={[
