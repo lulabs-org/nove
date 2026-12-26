@@ -309,7 +309,7 @@ export function SkillManagement() {
               {checkPermission(PERMISSIONS.SKILL.UPDATE) && (
                 <>
                   <Button
-                    disabled={detailQuery.isFetching}
+                    disabled={detailQuery.isFetching || detailQuery.isError}
                     onClick={() => {
                       editForm.setFieldsValue({
                         name: detail.name,

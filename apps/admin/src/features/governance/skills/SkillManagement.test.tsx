@@ -220,4 +220,23 @@ describe('SkillManagement', () => {
     expect(await screen.findByText('会议纪要生成 1.0.0')).toBeInTheDocument();
     expect(screen.queryByText('加载技能详情失败')).not.toBeInTheDocument();
   });
+
+  it('does not allow editing outdated details after a failed refresh', async () => {
+    mocks.list.mockResolvedValue(pageOf(meeting));
+    mocks.get
+      .mockResolvedValueOnce(makeDetail(meeting))
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(makeDetail(meeting));
+    mocks.activate.mockResolvedValue(meeting);
+    renderPage();
+    fireEvent.click(await screen.findByText('查看版本'));
+    fireEvent.click(await screen.findByText('设为当前'));
+    expect(await screen.findByText('加载技能详情失败')).toBeInTheDocument();
+    const editButton = () => screen.getByText(/编\s*辑/).closest('button');
+
+    expect(editButton()).toBeDisabled();
+    fireEvent.click(screen.getByText(/重\s*试/));
+
+    await waitFor(() => expect(editButton()).toBeEnabled());
+  });
 });
