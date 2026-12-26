@@ -13,14 +13,20 @@
 }
 
 .project-management-filters {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   min-width: 0;
-  grid-template-columns: minmax(230px, 1.45fr) repeat(3, minmax(120px, 1fr));
   gap: 12px;
+  align-items: center;
+}
+
+.project-management-filters > .ant-select,
+.project-management-filters > .ant-input {
+  width: 140px;
 }
 
 .project-management-search {
-  min-width: 0;
+  width: 230px !important;
 }
 
 .project-management-actions {
@@ -64,14 +70,21 @@
 }
 
 @media (max-width: 900px) {
-  .project-management-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .project-management-filters > .ant-select,
+  .project-management-filters > .ant-input {
+    width: calc(50% - 6px);
+  }
+
+  .project-management-search {
+    width: 100%;
   }
 }
 
 @media (max-width: 520px) {
-  .project-management-filters {
-    grid-template-columns: 1fr;
+  .project-management-filters > .ant-select,
+  .project-management-filters > .ant-input,
+  .project-management-search {
+    width: 100%;
   }
 
   .project-management-actions {
