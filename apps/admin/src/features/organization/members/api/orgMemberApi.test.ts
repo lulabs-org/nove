@@ -40,6 +40,31 @@ describe('orgMemberApi list contracts', () => {
     });
   });
 
+  it('loads all members in API-sized pages', async () => {
+    apiMocks.listMembers
+      .mockResolvedValueOnce({
+        items: [{ id: 'member-1', userId: 'user-1' }],
+        total: 2,
+        page: 1,
+        pageSize: 100,
+        totalPages: 2,
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: 'member-2', userId: 'user-2' }],
+        total: 2,
+        page: 2,
+        pageSize: 100,
+        totalPages: 2,
+      });
+
+    await expect(orgMemberApi.listAll('org-1')).resolves.toEqual([
+      { id: 'member-1', userId: 'user-1' },
+      { id: 'member-2', userId: 'user-2' },
+    ]);
+    expect(apiMocks.listMembers).toHaveBeenNthCalledWith(1, 'org-1', { page: 1, pageSize: 100 });
+    expect(apiMocks.listMembers).toHaveBeenNthCalledWith(2, 'org-1', { page: 2, pageSize: 100 });
+  });
+
   it('requests detail-free role options with server-side assignment filtering', async () => {
     apiMocks.mutator.mockResolvedValue({
       items: [{ id: 'member-1', userId: 'user-1', departmentNames: [], roleIds: ['role-1'] }],

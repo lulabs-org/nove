@@ -97,6 +97,8 @@ export interface MemberRoleOptionListResponse {
   totalPages: number;
 }
 
+const ORG_MEMBER_LIST_PAGE_SIZE = 100;
+
 export const orgMemberApi = {
   async list(orgId: string, params: OrgMemberListParams): Promise<OrgMemberListResponse> {
     const result = await orgMemberControllerListMembers(orgId, params);
@@ -107,6 +109,21 @@ export const orgMemberApi = {
       pageSize: result.pageSize,
       totalPages: result.totalPages,
     };
+  },
+  async listAll(orgId: string): Promise<OrgMember[]> {
+    const firstPage = await orgMemberApi.list(orgId, {
+      page: 1,
+      pageSize: ORG_MEMBER_LIST_PAGE_SIZE,
+    });
+    const remainingPages = await Promise.all(
+      Array.from({ length: Math.max(0, firstPage.totalPages - 1) }, (_, index) =>
+        orgMemberApi.list(orgId, {
+          page: index + 2,
+          pageSize: ORG_MEMBER_LIST_PAGE_SIZE,
+        })
+      )
+    );
+    return [firstPage, ...remainingPages].flatMap((page) => page.data);
   },
 
   async roleOptions(
