@@ -277,16 +277,21 @@ export class OrgMemberService {
           throw new NotFoundException('Member not found');
         }
 
-        let deptIdsToProcess = departmentIds;
+        const currentDepts = await tx.memberDepartment.findMany({
+          where: { memberId, deletedAt: null },
+          select: { deptId: true },
+        });
+
+        const currentDeptIds = currentDepts.map((d) => d.deptId);
+
+        let deptIdsToProcess: string[];
+
         if (append) {
-          const currentDepts = await tx.memberDepartment.findMany({
-            where: { memberId, deletedAt: null },
-            select: { deptId: true },
-          });
-          const currentDeptIds = currentDepts.map((d) => d.deptId);
           deptIdsToProcess = [
             ...new Set([...currentDeptIds, ...departmentIds]),
           ];
+        } else {
+          deptIdsToProcess = departmentIds;
         }
 
         const finalPrimaryDeptId =
