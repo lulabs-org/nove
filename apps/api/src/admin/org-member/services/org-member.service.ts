@@ -265,45 +265,42 @@ export class OrgMemberService {
     memberId: string,
     dto: UpdateMemberDepartmentsDto,
   ): Promise<OrgMemberDetailDto> {
-    const member = await this.orgMemberRepository.findById(memberId);
-    if (!member) {
-      throw new NotFoundException('Member not found');
-    }
-
     const { departmentIds, primaryDeptId, append } = dto;
-    const options = {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    };
 
     if (departmentIds !== undefined) {
-      const currentDepts = await this.prisma.memberDepartment.findMany({
-        where: { memberId, deletedAt: null },
-        select: { deptId: true },
-      });
+      await this.runDepartmentTransaction(async (tx) => {
+        const member = await tx.orgMember.findUnique({
+          where: { id: memberId },
+          select: { orgId: true, primaryDeptId: true },
+        });
+        if (!member) {
+          throw new NotFoundException('Member not found');
+        }
 
-      const currentDeptIds = currentDepts.map((d) => d.deptId);
+        let deptIdsToProcess = departmentIds;
+        if (append) {
+          const currentDepts = await tx.memberDepartment.findMany({
+            where: { memberId, deletedAt: null },
+            select: { deptId: true },
+          });
+          const currentDeptIds = currentDepts.map((d) => d.deptId);
+          deptIdsToProcess = [
+            ...new Set([...currentDeptIds, ...departmentIds]),
+          ];
+        }
 
-      let deptIdsToProcess: string[];
+        const finalPrimaryDeptId =
+          primaryDeptId === undefined ? member.primaryDeptId : primaryDeptId;
 
-      if (append) {
-        deptIdsToProcess = [...new Set([...currentDeptIds, ...departmentIds])];
-      } else {
-        deptIdsToProcess = departmentIds;
-      }
+        if (
+          finalPrimaryDeptId &&
+          !deptIdsToProcess.includes(finalPrimaryDeptId)
+        ) {
+          throw new BadRequestException(
+            'Primary department must be included in departmentIds',
+          );
+        }
 
-      const finalPrimaryDeptId =
-        primaryDeptId === undefined ? member.primaryDeptId : primaryDeptId;
-
-      if (
-        finalPrimaryDeptId &&
-        !deptIdsToProcess.includes(finalPrimaryDeptId)
-      ) {
-        throw new BadRequestException(
-          'Primary department must be included in departmentIds',
-        );
-      }
-
-      await this.prisma.$transaction(async (tx) => {
         await tx.memberDepartment.deleteMany({
           where: { memberId },
         });
@@ -323,9 +320,16 @@ export class OrgMemberService {
           where: { id: memberId },
           data: { primaryDeptId: finalPrimaryDeptId || null },
         });
-      }, options);
+      });
     } else if (primaryDeptId !== undefined) {
-      await this.prisma.$transaction(async (tx) => {
+      await this.runDepartmentTransaction(async (tx) => {
+        const member = await tx.orgMember.findUnique({
+          where: { id: memberId },
+          select: { id: true },
+        });
+        if (!member) {
+          throw new NotFoundException('Member not found');
+        }
         await tx.memberDepartment.updateMany({
           where: { memberId, isPrimary: true, deletedAt: null },
           data: { isPrimary: false },
@@ -345,12 +349,42 @@ export class OrgMemberService {
           where: { id: memberId },
           data: { primaryDeptId },
         });
-      }, options);
+      });
     }
 
     const memberDetail =
       await this.orgMemberRepository.findDetailById(memberId);
-    return this.toDetailDto(memberDetail!);
+    if (!memberDetail) {
+      throw new NotFoundException('Member not found');
+    }
+    return this.toDetailDto(memberDetail);
+  }
+
+  private async runDepartmentTransaction(
+    update: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<void> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await this.prisma.$transaction(update, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        });
+      } catch (error) {
+        // At commit, adapter-pg can expose the driver conflict without P2034.
+        const conflict =
+          (error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2034') ||
+          (error instanceof Error &&
+            error.name === 'DriverAdapterError' &&
+            error.cause instanceof Object &&
+            'kind' in error.cause &&
+            error.cause.kind === 'TransactionWriteConflict') ||
+          (error instanceof Error &&
+            'code' in error &&
+            (error.code === '40001' || error.code === '40P01'));
+        if (!conflict) throw error;
+      }
+    }
+    throw new ConflictException('成员部门更新发生并发冲突，请重试');
   }
 
   async batchImportMembers(
