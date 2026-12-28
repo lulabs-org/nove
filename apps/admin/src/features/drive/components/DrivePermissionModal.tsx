@@ -16,6 +16,7 @@ import {
   StopOutlined,
   UserOutlined,
 } from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Alert from 'antd/es/alert';
 import Avatar from 'antd/es/avatar';
 import Button from 'antd/es/button';
@@ -46,14 +47,6 @@ export interface DrivePermissionModalProps {
   space: DriveSpace | undefined;
   open: boolean;
   onClose: () => void;
-}
-
-interface GrantRecord {
-  id: string;
-  principalType: string;
-  principalId: string;
-  effect: string;
-  actions: string[];
 }
 
 const ACTION_LABELS: Record<string, { label: string; desc: string }> = {
@@ -109,8 +102,6 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
   const { user } = useAuth();
   const orgId = space?.orgId || user?.currentOrgId;
 
-  const [grants, setGrants] = useState<GrantRecord[]>([]);
-  const [loadingGrants, setLoadingGrants] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -130,20 +121,18 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
   const [preset, setPreset] = useState<PresetKey>('READONLY');
   const [actions, setActions] = useState<string[]>(PRESETS.READONLY.actions);
 
-  // Load grants
-  const loadGrants = useCallback(async () => {
-    if (!node) return;
-    setLoadingGrants(true);
-    try {
-      const data = await driveApi.listGrants(node.id);
-      setGrants(data);
-    } catch (error) {
-      console.error('Failed to load drive grants:', error);
-      message.error('加载权限列表失败');
-    } finally {
-      setLoadingGrants(false);
-    }
-  }, [node]);
+  const queryClient = useQueryClient();
+  const grantsQuery = useQuery({
+    queryKey: ['drive-node-grants', node?.id],
+    queryFn: () => driveApi.listGrants(node!.id),
+    enabled: open && Boolean(node),
+    // Other users change grants too, so always revalidate when the dialog opens.
+    staleTime: 0,
+    // A focus refetch would replace the list while a revoke is being confirmed.
+    refetchOnWindowFocus: false,
+  });
+  const grants = grantsQuery.data ?? [];
+  const showGrantCount = !grantsQuery.isFetching && !grantsQuery.isError;
 
   // Load org directory options
   const loadOrgData = useCallback(async () => {
@@ -174,7 +163,6 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
 
   useEffect(() => {
     if (open && node) {
-      void loadGrants();
       void loadOrgData();
       // Reset form
       setPrincipalType('USER');
@@ -184,7 +172,7 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
       setPreset('READONLY');
       setActions(PRESETS.READONLY.actions);
     }
-  }, [open, node, loadGrants, loadOrgData]);
+  }, [open, node, loadOrgData]);
 
   // If ORG selected, auto bind orgId
   useEffect(() => {
@@ -337,7 +325,10 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
       if (principalType !== 'ORG') {
         setSelectedPrincipalId('');
       }
-      await loadGrants();
+      const queryKey = ['drive-node-grants', node.id];
+      // Invalidation alone would reuse a pending first load that may predate this grant.
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
     } catch (error: unknown) {
       const err = error as { response?: { data?: { message?: string } } };
       const errorMsg = err.response?.data?.message || '保存授权失败';
@@ -353,7 +344,7 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
     try {
       await driveApi.deleteGrant(node.id, grantId);
       message.success('已撤销授权规则');
-      await loadGrants();
+      await queryClient.invalidateQueries({ queryKey: ['drive-node-grants', node.id] });
     } catch (error: unknown) {
       const err = error as { response?: { data?: { message?: string } } };
       message.error(err.response?.data?.message || '删除授权失败');
@@ -611,14 +602,25 @@ export function DrivePermissionModal({ node, space, open, onClose }: DrivePermis
       <div className="drive-perm-section">
         <div className="drive-perm-section-title">
           <span>已配置的显式授权</span>
-          <span className="badge-count">{grants.length} 条规则</span>
+          {showGrantCount && <span className="badge-count">{grants.length} 条规则</span>}
         </div>
 
-        {loadingGrants ? (
+        {grantsQuery.isFetching ? (
           <div style={{ textAlign: 'center', padding: '24px 0', color: '#64748b' }}>
             <Spin />
             <div style={{ marginTop: 8, fontSize: 13 }}>正在加载权限规则...</div>
           </div>
+        ) : grantsQuery.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            title="加载权限列表失败"
+            action={
+              <Button size="small" onClick={() => void grantsQuery.refetch()}>
+                重试
+              </Button>
+            }
+          />
         ) : grants.length === 0 ? (
           <Empty
             className="drive-perm-empty"

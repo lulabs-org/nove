@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrivePermissionModal } from './DrivePermissionModal';
@@ -38,6 +39,27 @@ vi.mock('../../../shared/hooks/useAuth', () => ({
   }),
 }));
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+const roleGrant = (id: string, principalId: string) => ({
+  id,
+  principalType: 'ROLE',
+  principalId,
+  effect: 'ALLOW',
+  actions: ['VIEW'],
+});
+
+const EMPTY_TEXT = /当前节点暂无显式自定义授权/;
+const LOADING_TEXT = '正在加载权限规则...';
+
 describe('DrivePermissionModal', () => {
   const mockNode: DriveNode = {
     id: 'node-1',
@@ -60,6 +82,40 @@ describe('DrivePermissionModal', () => {
     type: 'ORG',
     orgId: 'org-1',
   };
+
+  const nodeA: DriveNode = { ...mockNode, id: 'node-a', name: '项目资料' };
+  const nodeB: DriveNode = { ...mockNode, id: 'node-b', name: '财务报表' };
+
+  function renderModal(initialNode: DriveNode | null = mockNode) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (node: DriveNode | null) => (
+      <QueryClientProvider client={queryClient}>
+        <DrivePermissionModal
+          node={node}
+          space={mockSpace}
+          open={Boolean(node)}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    const view = render(ui(initialNode));
+    return { show: (node: DriveNode | null) => view.rerender(ui(node)) };
+  }
+
+  function stallGrants() {
+    const a = deferred<ReturnType<typeof roleGrant>[]>();
+    const b = deferred<ReturnType<typeof roleGrant>[]>();
+    mocks.listGrants.mockImplementation((nodeId: string) =>
+      nodeId === 'node-a' ? a.promise : b.promise
+    );
+    return { a, b };
+  }
+
+  function switchFromAToB() {
+    const { show } = renderModal(nodeA);
+    show(null);
+    show(nodeB);
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -113,9 +169,7 @@ describe('DrivePermissionModal', () => {
   });
 
   it('renders node title, existing grants and permission details', async () => {
-    render(
-      <DrivePermissionModal node={mockNode} space={mockSpace} open={true} onClose={vi.fn()} />
-    );
+    renderModal();
 
     expect(await screen.findByText('nove-english.m4a')).toBeInTheDocument();
     expect(screen.getByText('所属空间：公共空间 · 已开启父级权限继承')).toBeInTheDocument();
@@ -128,9 +182,7 @@ describe('DrivePermissionModal', () => {
 
   it('displays permission rule explanation when clicking the help icon', async () => {
     const user = userEvent.setup();
-    render(
-      <DrivePermissionModal node={mockNode} space={mockSpace} open={true} onClose={vi.fn()} />
-    );
+    renderModal();
 
     await screen.findByText('nove-english.m4a');
     const helpBtn = screen.getByRole('button', { name: '查看权限判定规则说明' });
@@ -144,9 +196,7 @@ describe('DrivePermissionModal', () => {
 
   it('handles preset selection and updates selected actions', async () => {
     const user = userEvent.setup();
-    render(
-      <DrivePermissionModal node={mockNode} space={mockSpace} open={true} onClose={vi.fn()} />
-    );
+    renderModal();
 
     await screen.findByText('nove-english.m4a');
     expect(screen.getByText('已选 2 项')).toBeInTheDocument();
@@ -163,9 +213,7 @@ describe('DrivePermissionModal', () => {
   it('supports selecting all organization members (ORG) and adding grant', async () => {
     mocks.putGrant.mockResolvedValue({ id: 'grant-2' });
     const user = userEvent.setup();
-    render(
-      <DrivePermissionModal node={mockNode} space={mockSpace} open={true} onClose={vi.fn()} />
-    );
+    renderModal();
 
     await screen.findByText('nove-english.m4a');
 
@@ -185,5 +233,85 @@ describe('DrivePermissionModal', () => {
         actions: ['VIEW', 'DOWNLOAD'],
       });
     });
+  });
+
+  it('keeps the current node grants when an earlier request answers late', async () => {
+    const { a, b } = stallGrants();
+    switchFromAToB();
+
+    await act(async () => b.resolve([]));
+    expect(await screen.findByText(EMPTY_TEXT)).toBeInTheDocument();
+    await act(async () => a.resolve([roleGrant('grant-a', 'role-of-a')]));
+
+    expect(screen.getByText('财务报表')).toBeInTheDocument();
+    expect(screen.getByText(EMPTY_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText('角色 role-of-a')).not.toBeInTheDocument();
+  });
+
+  it('keeps loading the current node when an earlier request finishes first', async () => {
+    const { a, b } = stallGrants();
+    switchFromAToB();
+
+    await act(async () => a.resolve([roleGrant('grant-a', 'role-of-a')]));
+    expect(screen.getByText(LOADING_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText('角色 role-of-a')).not.toBeInTheDocument();
+
+    await act(async () => b.resolve([]));
+    expect(await screen.findByText(EMPTY_TEXT)).toBeInTheDocument();
+  });
+
+  it('shows a grant added while the initial list request is still pending', async () => {
+    const initial = deferred<ReturnType<typeof roleGrant>[]>();
+    mocks.listGrants
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValue([roleGrant('grant-new', 'role-new')]);
+    mocks.putGrant.mockResolvedValue({ id: 'grant-new' });
+    const user = userEvent.setup();
+    renderModal();
+
+    await user.click(screen.getByText('全体成员'));
+    await user.click(screen.getByRole('button', { name: /添加授权规则/ }));
+    await waitFor(() => expect(mocks.putGrant).toHaveBeenCalledTimes(1));
+
+    // The initial request read the list before the grant was written.
+    await act(async () => initial.resolve([]));
+
+    expect(await screen.findByText('角色 role-new')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
+    expect(mocks.listGrants).toHaveBeenCalledTimes(2);
+  });
+
+  it('revokes the grant of the current node after a late response', async () => {
+    const { a, b } = stallGrants();
+    mocks.deleteGrant.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    switchFromAToB();
+    await act(async () => b.resolve([roleGrant('grant-b', 'role-of-b')]));
+    await act(async () => a.resolve([roleGrant('grant-a', 'role-of-a')]));
+
+    const row = (await screen.findByText('角色 role-of-b')).closest<HTMLElement>(
+      '.drive-perm-grant-item'
+    )!;
+    mocks.listGrants.mockResolvedValue([]);
+    await user.click(within(row).getByRole('button'));
+    await user.click(await screen.findByRole('button', { name: '确认撤销' }));
+
+    await waitFor(() => expect(mocks.deleteGrant).toHaveBeenCalledTimes(1));
+    expect(mocks.deleteGrant).toHaveBeenCalledWith('node-b', 'grant-b');
+    expect(await screen.findByText(EMPTY_TEXT)).toBeInTheDocument();
+  });
+
+  it('shows a retryable error instead of an empty list when loading fails', async () => {
+    mocks.listGrants.mockRejectedValueOnce(new Error('network'));
+    const user = userEvent.setup();
+    renderModal();
+
+    expect(await screen.findByText('加载权限列表失败')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByText('0 条规则')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /重\s*试/ }));
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    expect(screen.queryByText('加载权限列表失败')).not.toBeInTheDocument();
   });
 });
