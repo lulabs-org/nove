@@ -271,6 +271,9 @@ export class OrgMemberService {
     }
 
     const { departmentIds, primaryDeptId, append } = dto;
+    const options = {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    };
 
     if (departmentIds !== undefined) {
       const currentDepts = await this.prisma.memberDepartment.findMany({
@@ -320,7 +323,7 @@ export class OrgMemberService {
           where: { id: memberId },
           data: { primaryDeptId: finalPrimaryDeptId || null },
         });
-      });
+      }, options);
     } else if (primaryDeptId !== undefined) {
       await this.prisma.$transaction(async (tx) => {
         await tx.memberDepartment.updateMany({
@@ -342,7 +345,7 @@ export class OrgMemberService {
           where: { id: memberId },
           data: { primaryDeptId },
         });
-      });
+      }, options);
     }
 
     const memberDetail =

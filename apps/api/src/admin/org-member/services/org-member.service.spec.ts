@@ -495,11 +495,14 @@ describe('OrgMemberService.updateMemberDepartments', () => {
         },
         orgMember: { update: jest.fn() },
       };
+      const transaction = jest.fn((run: (client: typeof tx) => Promise<void>) =>
+        run(tx),
+      );
       const service = new OrgMemberService(
         repository as unknown as OrgMemberRepository,
         {
           ...tx,
-          $transaction: (run: (client: typeof tx) => Promise<void>) => run(tx),
+          $transaction: transaction,
         } as unknown as PrismaService,
       );
 
@@ -513,6 +516,9 @@ describe('OrgMemberService.updateMemberDepartments', () => {
         return;
       }
       await result;
+      expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
       expect(tx.orgMember.update).toHaveBeenCalledWith({
         where: { id: 'm' },
         data: { primaryDeptId: expected },

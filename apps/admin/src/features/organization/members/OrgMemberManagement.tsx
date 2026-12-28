@@ -653,6 +653,7 @@ export function OrgMemberManagement() {
     const previousIds = detailMember.departments?.map((dept) => dept.id) || [];
     const departmentChanged =
       primaryDeptId !== (displayString(detailMember.primaryDeptId) || null) ||
+      detailMember.departments?.some((dept) => dept.isPrimary !== (dept.id === primaryDeptId)) ||
       [...departmentIds].sort().join() !== previousIds.sort().join();
 
     if (departmentChanged) {
