@@ -3,7 +3,8 @@ import { IsString, IsOptional, IsArray, IsBoolean } from 'class-validator';
 
 export class UpdateMemberDepartmentsDto {
   @ApiPropertyOptional({
-    description: '主部门 ID，传 null 清空，省略则保持不变',
+    description:
+      '更新 departmentIds 时，主部门 ID 传 null 清空，省略则保持不变',
     type: String,
     nullable: true,
     example: 'clx0987654321fedcba',

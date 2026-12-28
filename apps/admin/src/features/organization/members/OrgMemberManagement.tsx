@@ -649,20 +649,14 @@ export function OrgMemberManagement() {
       },
     });
 
-    const primaryDeptId = values.primaryDeptId || null;
-    const previousIds = detailMember.departments?.map((dept) => dept.id) || [];
-    const departmentChanged =
-      primaryDeptId !== (displayString(detailMember.primaryDeptId) || null) ||
-      detailMember.departments?.some((dept) => dept.isPrimary !== (dept.id === primaryDeptId)) ||
-      [...departmentIds].sort().join() !== previousIds.sort().join();
-
-    if (departmentChanged) {
-      const updated = await updateDepartmentMutation.mutateAsync({
-        memberId: detailMember.id,
-        data: { primaryDeptId, departmentIds, append: false },
-      });
-      setDetailMember(updated);
-    }
+    await updateDepartmentMutation.mutateAsync({
+      memberId: detailMember.id,
+      data: {
+        primaryDeptId: values.primaryDeptId || null,
+        departmentIds,
+        append: false,
+      },
+    });
 
     const latest = await orgMemberApi.getById(detailMember.id);
     setDetailMember(latest);

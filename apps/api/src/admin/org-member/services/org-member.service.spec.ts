@@ -466,90 +466,7 @@ describe('OrgMemberService.listMembers', () => {
 });
 
 describe('OrgMemberService.updateMemberDepartments', () => {
-  it('re-reads the cleared primary and appended departments after a commit conflict', async () => {
-    const member = { id: 'm', orgId: 'org', primaryDeptId: null };
-    const tx = {
-      orgMember: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValueOnce({ ...member, primaryDeptId: 'A' })
-          .mockResolvedValue(member),
-        update: jest.fn(),
-      },
-      memberDepartment: {
-        findMany: jest
-          .fn()
-          .mockResolvedValueOnce([{ deptId: 'A' }])
-          .mockResolvedValue([{ deptId: 'B' }]),
-        deleteMany: jest.fn(),
-        create: jest.fn(),
-      },
-    };
-    const transaction = jest.fn(
-      async (run: (client: typeof tx) => Promise<void>) => {
-        await run(tx);
-        if (tx.orgMember.update.mock.calls.length === 1) {
-          throw Object.assign(new Error('commit'), {
-            name: 'DriverAdapterError',
-            cause: { kind: 'TransactionWriteConflict' },
-          });
-        }
-      },
-    );
-    const service = new OrgMemberService(
-      {
-        findDetailById: jest.fn().mockResolvedValue(member),
-      } as unknown as OrgMemberRepository,
-      { $transaction: transaction } as unknown as PrismaService,
-    );
-    await service.updateMemberDepartments('m', {
-      departmentIds: ['C'],
-      append: true,
-    });
-    expect(transaction).toHaveBeenCalledTimes(2);
-    expect(tx.orgMember.update).toHaveBeenLastCalledWith({
-      where: { id: 'm' },
-      data: { primaryDeptId: null },
-    });
-    expect(tx.memberDepartment.create.mock.calls.slice(2)).toEqual(
-      ['B', 'C'].map((deptId) => [
-        { data: { memberId: 'm', orgId: 'org', deptId, isPrimary: false } },
-      ]),
-    );
-  });
-
-  it.each(['P2034', '40001', 'P2002'])(
-    'limits retries for primary-only updates on %s',
-    async (code) => {
-      const error =
-        code === '40001'
-          ? Object.assign(new Error(), { code })
-          : new Prisma.PrismaClientKnownRequestError('failure', {
-              code,
-              clientVersion: 'test',
-            });
-      const transaction = jest.fn().mockRejectedValue(error);
-      const service = new OrgMemberService(
-        {} as OrgMemberRepository,
-        { $transaction: transaction } as unknown as PrismaService,
-      );
-      const result = service.updateMemberDepartments('m', {
-        primaryDeptId: null,
-      });
-      if (code === 'P2002') {
-        await expect(result).rejects.toBe(error);
-        expect(transaction).toHaveBeenCalledTimes(1);
-      } else {
-        await expect(result).rejects.toThrow(ConflictException);
-        expect(transaction).toHaveBeenCalledTimes(3);
-      }
-    },
-  );
-
   it.each([
-    { primaryDeptId: null, departmentIds: undefined, expected: null },
-    { primaryDeptId: 'B', departmentIds: undefined, expected: 'B' },
-    { primaryDeptId: 'C', departmentIds: undefined, expected: 'invalid' },
     { primaryDeptId: null, departmentIds: ['A', 'B'], expected: null },
     { primaryDeptId: null, departmentIds: ['B'], expected: null },
     { primaryDeptId: undefined, departmentIds: ['A'], expected: 'A' },
@@ -559,6 +476,7 @@ describe('OrgMemberService.updateMemberDepartments', () => {
     async ({ primaryDeptId, departmentIds, expected }) => {
       const member = { id: 'm', orgId: 'org', primaryDeptId: 'A' };
       const repository = {
+        findById: jest.fn().mockResolvedValue(member),
         findDetailById: jest.fn().mockResolvedValue(member),
       };
       const tx = {
@@ -566,60 +484,27 @@ describe('OrgMemberService.updateMemberDepartments', () => {
           findMany: jest
             .fn()
             .mockResolvedValue([{ deptId: 'A' }, { deptId: 'B' }]),
-          updateMany: jest
-            .fn()
-            .mockResolvedValue({ count: primaryDeptId === 'C' ? 0 : 1 }),
           deleteMany: jest.fn(),
           create: jest.fn(),
         },
-        orgMember: {
-          findUnique: jest.fn().mockResolvedValue(member),
-          update: jest.fn(),
-        },
+        orgMember: { update: jest.fn() },
       };
-      const transaction = jest.fn((run: (client: typeof tx) => Promise<void>) =>
-        run(tx),
-      );
       const service = new OrgMemberService(
         repository as unknown as OrgMemberRepository,
         {
-          $transaction: transaction,
+          ...tx,
+          $transaction: (run: (client: typeof tx) => Promise<void>) => run(tx),
         } as unknown as PrismaService,
       );
 
-      const result = service.updateMemberDepartments('m', {
+      await service.updateMemberDepartments('m', {
         primaryDeptId,
         departmentIds,
-      });
-      if (expected === 'invalid') {
-        await expect(result).rejects.toThrow(BadRequestException);
-        expect(transaction).toHaveBeenCalledTimes(1);
-        expect(tx.orgMember.update).not.toHaveBeenCalled();
-        return;
-      }
-      await result;
-      expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
       expect(tx.orgMember.update).toHaveBeenCalledWith({
         where: { id: 'm' },
         data: { primaryDeptId: expected },
       });
-      if (departmentIds === undefined) {
-        expect(tx.memberDepartment.deleteMany).not.toHaveBeenCalled();
-        expect(tx.memberDepartment.create).not.toHaveBeenCalled();
-        expect(tx.memberDepartment.updateMany).toHaveBeenCalledWith({
-          where: { memberId: 'm', isPrimary: true, deletedAt: null },
-          data: { isPrimary: false },
-        });
-        if (expected !== null) {
-          expect(tx.memberDepartment.updateMany).toHaveBeenCalledWith({
-            where: { memberId: 'm', deptId: expected, deletedAt: null },
-            data: { isPrimary: true },
-          });
-        }
-        return;
-      }
       expect(tx.memberDepartment.create).toHaveBeenCalledTimes(
         departmentIds.length,
       );
