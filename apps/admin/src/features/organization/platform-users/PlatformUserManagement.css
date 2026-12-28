@@ -63,6 +63,20 @@
   white-space: nowrap;
 }
 
+/* 平台联合 ID 单元格:文本截断与复制按钮分离的 flex 容器 */
+.platform-user-id-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.platform-user-id-cell .ant-typography {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-inline-end: 0;
+}
+
 /* ─── Detail Drawer ───────────────────────────────────────────────────────── */
 
 .platform-user-detail-drawer .ant-drawer-body {
