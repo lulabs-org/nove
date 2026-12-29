@@ -288,7 +288,8 @@ export class OrgMemberService {
         deptIdsToProcess = departmentIds;
       }
 
-      const finalPrimaryDeptId = primaryDeptId || member.primaryDeptId;
+      const finalPrimaryDeptId =
+        primaryDeptId === undefined ? member.primaryDeptId : primaryDeptId;
 
       if (
         finalPrimaryDeptId &&

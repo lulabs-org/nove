@@ -464,3 +464,60 @@ describe('OrgMemberService.listMembers', () => {
     );
   });
 });
+
+describe('OrgMemberService.updateMemberDepartments', () => {
+  it.each([
+    { primaryDeptId: null, departmentIds: ['A', 'B'], expected: null },
+    { primaryDeptId: null, departmentIds: ['B'], expected: null },
+    { primaryDeptId: undefined, departmentIds: ['A'], expected: 'A' },
+    { primaryDeptId: 'B', departmentIds: ['A', 'B'], expected: 'B' },
+  ])(
+    'applies $primaryDeptId with $departmentIds',
+    async ({ primaryDeptId, departmentIds, expected }) => {
+      const member = { id: 'm', orgId: 'org', primaryDeptId: 'A' };
+      const repository = {
+        findById: jest.fn().mockResolvedValue(member),
+        findDetailById: jest.fn().mockResolvedValue(member),
+      };
+      const tx = {
+        memberDepartment: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ deptId: 'A' }, { deptId: 'B' }]),
+          deleteMany: jest.fn(),
+          create: jest.fn(),
+        },
+        orgMember: { update: jest.fn() },
+      };
+      const service = new OrgMemberService(
+        repository as unknown as OrgMemberRepository,
+        {
+          ...tx,
+          $transaction: (run: (client: typeof tx) => Promise<void>) => run(tx),
+        } as unknown as PrismaService,
+      );
+
+      await service.updateMemberDepartments('m', {
+        primaryDeptId,
+        departmentIds,
+      });
+      expect(tx.orgMember.update).toHaveBeenCalledWith({
+        where: { id: 'm' },
+        data: { primaryDeptId: expected },
+      });
+      expect(tx.memberDepartment.create).toHaveBeenCalledTimes(
+        departmentIds.length,
+      );
+      for (const deptId of departmentIds) {
+        expect(tx.memberDepartment.create).toHaveBeenCalledWith({
+          data: {
+            memberId: 'm',
+            orgId: 'org',
+            deptId,
+            isPrimary: deptId === expected,
+          },
+        });
+      }
+    },
+  );
+});

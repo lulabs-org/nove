@@ -643,7 +643,6 @@ export function OrgMemberManagement() {
         type: values.type,
         orgDisplayName: values.orgDisplayName || undefined,
         employeeNo: values.employeeNo || undefined,
-        primaryDeptId: values.primaryDeptId || undefined,
         externalCompany: values.externalCompany || undefined,
         title: values.title || undefined,
         joinedAt: values.joinedAt ? values.joinedAt.format('YYYY-MM-DD') : undefined,
@@ -653,7 +652,7 @@ export function OrgMemberManagement() {
     await updateDepartmentMutation.mutateAsync({
       memberId: detailMember.id,
       data: {
-        primaryDeptId: values.primaryDeptId || undefined,
+        primaryDeptId: values.primaryDeptId || null,
         departmentIds,
         append: false,
       },
