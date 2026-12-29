@@ -73,9 +73,9 @@ export class MinuteController {
   @RequireAllPermissions('meeting:read', 'minute:create')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: '导入第三方（如飞书妙记）逐字稿并关联到已有会议',
+    summary: '导入第三方（如飞书妙记）结构化逐字稿并关联到已有会议',
     description:
-      '支持传入结构化 segments 或飞书妙记导出的 TXT 文本；按 (sourcePlatform, externalRecordId, meetingId) 做幂等去重，覆盖更新需额外具备 minute:update 权限。',
+      '传入标准结构化 segments 数组（可选关联会议参会人 speakerId / PlatformUser.id）；按 (sourcePlatform, externalRecordId, meetingId) 做幂等去重，覆盖更新需额外具备 minute:update 权限。',
   })
   @ApiResponse({
     status: HttpStatus.OK,

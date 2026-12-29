@@ -66,12 +66,9 @@ This document provides detailed reference for the `meeting` module API endpoints
 - **Body (`ImportMinuteTranscriptDto`):**
   - `meetingId` (required CUID): Target existing Nove meeting ID (never matched by title).
   - `sourcePlatform` (optional, default `FEISHU`): Must match the target meeting's `platform`.
-  - `minuteToken` (optional, 24 chars): Fetches the transcript through the current organization's configured Feishu app. Feishu's approved scope and data access range still apply.
-  - `externalRecordId` (required for manual imports, 1–100 chars): External record ID; for a fetched Feishu transcript it defaults to `minuteToken`.
-  - Exactly one of `minuteToken`, `segments`, or `rawText`:
-    - `segments`: Array of `{ startTimeMs, endTimeMs, text, speakerName?, speakerUnionId?, speakerUserId?, confidence? }` (preferred; preserves exact timestamps and platform speaker identity without auto-binding local Nove users).
-    - `rawText`: Feishu exported TXT; strict timestamp parsing by default (`allowPartialTxtParse: true` records line-level `parseWarnings` instead of failing).
+  - `externalRecordId` (required, 1–100 chars): External record ID (e.g. Feishu `minute_token`).
+  - `segments` (required non-empty array): Structured transcript segments `{ startTimeMs, endTimeMs, text, speakerId?, speakerName?, confidence? }`.
+    - `speakerId` (optional CUID): Nove `PlatformUser.id` obtained from `GET /meetings/:id/participants`. Validated against `PlatformUser` for `sourcePlatform`; leave omitted when speaker identity is unknown or ambiguous (duplicate names). Never auto-binds local Nove users.
   - Optional metadata: `sourceUrl` (query params stripped on persistence), `startAt`, `endAt`, `language` (default `'zh-CN'`), `onDuplicate` (`'skip' | 'replace'`, default `'skip'`), `allowTimeMismatch` (default `false`, enforces a ±6 hour check against meeting time).
-- **Feishu access boundary:** `minuteToken` invokes Feishu's transcript export API using the organization's configured app credentials. The tenant app needs the approved “Export text transcriptions from minutes” permission and an appropriate data access range; app identity does not grant access to every meeting in the tenant. Users may also supply an authorized TXT export or structured transcript manually. The caller must be authorized to import that content into Nove.
-- **Description:** Idempotently imports a Feishu Minutes (or other third-party) transcript into an existing meeting, deduplicated by `(sourcePlatform, externalRecordId, meetingId)` with `409 Conflict` if the same external record is already linked to another meeting in the organization.
-- **Response:** `{ status: 'created' | 'skipped' | 'replaced', minuteId, transcriptId, meetingId, sourcePlatform, externalRecordId, segmentCount, parseWarnings }`.
+- **Description:** Idempotently imports structured third-party (e.g. Feishu Minutes) transcript segments into an existing meeting, deduplicated by `(sourcePlatform, externalRecordId, meetingId)` with `409 Conflict` if the same external record is already linked to another meeting in the organization. Non-structured sources (such as exported TXT) should be normalized into `segments` JSON by the caller/agent before calling this endpoint.
+- **Response:** `{ status: 'created' | 'skipped' | 'replaced', minuteId, transcriptId, meetingId, sourcePlatform, externalRecordId, segmentCount }`.

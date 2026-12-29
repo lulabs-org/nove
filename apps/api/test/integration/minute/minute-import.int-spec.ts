@@ -4,7 +4,11 @@ import { ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { validationPipeOptions } from '@/configs/app.config';
-import { MeetingPlatform, RecordingSource } from '@/generated/prisma/client';
+import {
+  MeetingPlatform,
+  Platform,
+  RecordingSource,
+} from '@/generated/prisma/client';
 import { MinuteController } from '@/minute/controllers/minute.controller';
 import { ImportMinuteTranscriptResponseDto } from '@/minute/dto/minute-import.dto';
 import { TranscriptJsonResponseDto } from '@/minute/dto/transcript.dto';
@@ -25,10 +29,11 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
   let feishuMeetingId: string;
   let secondFeishuMeetingId: string;
   let tencentMeetingId: string;
+  let feishuSpeakerId: string;
+  let tencentSpeakerId: string;
   let callerOrgId: string;
   let callerPermissions: string[];
   const fixture = randomUUID();
-  const createdUnionIds: string[] = [];
 
   beforeAll(async () => {
     prisma = new PrismaService();
@@ -77,6 +82,25 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
         '腾讯周会',
         '2026-12-01T08:00:00Z',
       )
+    ).id;
+
+    feishuSpeakerId = (
+      await prisma.platformUser.create({
+        data: {
+          platform: Platform.FEISHU,
+          ptUnionId: `on_feishu_${fixture}`,
+          displayName: '张三',
+        },
+      })
+    ).id;
+    tencentSpeakerId = (
+      await prisma.platformUser.create({
+        data: {
+          platform: Platform.TENCENT_MEETING,
+          ptUnionId: `tm_user_${fixture}`,
+          displayName: '李四',
+        },
+      })
     ).id;
 
     const module = await Test.createTestingModule({
@@ -142,9 +166,10 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
         });
         await prisma.minute.deleteMany({ where: { id: { in: minuteIds } } });
       }
-      if (createdUnionIds.length > 0) {
+      const speakerIds = [feishuSpeakerId, tencentSpeakerId].filter(Boolean);
+      if (speakerIds.length > 0) {
         await prisma.platformUser.deleteMany({
-          where: { ptUnionId: { in: createdUnionIds } },
+          where: { id: { in: speakerIds } },
         });
       }
       await prisma.meeting.deleteMany({ where: { id: { in: meetingIds } } });
@@ -156,15 +181,14 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
     }
   });
 
-  it('imports a long structured Feishu transcript without truncation and reads it back via existing minute APIs', async () => {
-    const unionId = `on_feishu_${fixture}`;
-    createdUnionIds.push(unionId);
+  it('imports a long structured transcript with speakerId and reads it back via existing minute APIs', async () => {
     const totalSegments = 620;
     const segments = Array.from({ length: totalSegments }, (_, idx) => ({
       startTimeMs: idx * 3000,
       endTimeMs: idx * 3000 + 2500,
-      speakerName: idx % 2 === 0 ? '张三' : '外部嘉宾',
-      ...(idx % 2 === 0 ? { speakerUnionId: unionId } : {}),
+      ...(idx % 2 === 0
+        ? { speakerId: feishuSpeakerId }
+        : { speakerName: '外部嘉宾' }),
       text: `第 ${idx + 1} 段逐字稿内容，用于验证长会议不会截断。`,
     }));
     const token = `obcn_${fixture.slice(0, 12)}`;
@@ -188,7 +212,6 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
       sourcePlatform: MeetingPlatform.FEISHU,
       externalRecordId: token,
       segmentCount: totalSegments,
-      parseWarnings: [],
     });
     const minuteId = importBody.minuteId;
 
@@ -229,7 +252,7 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
       text: '第 1 段逐字稿内容，用于验证长会议不会截断。',
       user: null,
     });
-    expect(transcriptBody.data[0].platformUser).not.toBeNull();
+    expect(transcriptBody.data[0].platformUser?.id).toBe(feishuSpeakerId);
     expect(transcriptBody.data[1]).toMatchObject({
       speakerName: '外部嘉宾',
       platformUser: null,
@@ -286,7 +309,7 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
           {
             startTimeMs: 0,
             endTimeMs: 5000,
-            speakerName: '张三',
+            speakerId: feishuSpeakerId,
             text: '覆盖更新后的完整逐字稿。',
           },
         ],
@@ -304,7 +327,25 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
     expect(replacedBody.data).toHaveLength(1);
     expect(replacedBody.data[0].text).toBe('覆盖更新后的完整逐字稿。');
 
-    // 7. Platform mismatch & org isolation
+    // 7. Rejects speakerId from another platform
+    await http
+      .post('/minutes/import')
+      .send({
+        meetingId: secondFeishuMeetingId,
+        sourcePlatform: MeetingPlatform.FEISHU,
+        externalRecordId: `obcn_wrong_speaker_${fixture.slice(0, 8)}`,
+        segments: [
+          {
+            startTimeMs: 0,
+            endTimeMs: 1000,
+            speakerId: tencentSpeakerId,
+            text: '跨平台说话人 ID 校验',
+          },
+        ],
+      })
+      .expect(400);
+
+    // 8. Platform mismatch & org isolation
     await http
       .post('/minutes/import')
       .send({
@@ -341,62 +382,5 @@ describe('Feishu minute transcript import with PostgreSQL', () => {
       .expect(404);
     await http.get(`/minutes/${minuteId}/transcript`).expect(404);
     callerOrgId = orgId;
-  });
-
-  it('imports Feishu exported TXT and rejects malformed TXT in strict mode', async () => {
-    const token = `obcn_txt_${fixture.slice(0, 10)}`;
-    await http
-      .post('/minutes/import')
-      .send({
-        meetingId: secondFeishuMeetingId,
-        sourcePlatform: MeetingPlatform.FEISHU,
-        externalRecordId: token,
-        rawText: '没有任何时间戳的普通文本',
-      })
-      .expect(400);
-
-    const res = await http
-      .post('/minutes/import')
-      .send({
-        meetingId: secondFeishuMeetingId,
-        sourcePlatform: MeetingPlatform.FEISHU,
-        externalRecordId: token,
-        rawText: [
-          '2026年12月11日 下午 8:52|14秒',
-          '',
-          '关键词:',
-          '',
-          '',
-          '文字记录:',
-          '说话人 1 00:01 ',
-          '你好，这里是测试，123，可以听到吗？',
-          '',
-          '说话人 2 00:08 ',
-          '可以听到，格式解析正常。',
-        ].join('\n'),
-      })
-      .expect(200);
-
-    const txtImportBody = res.body as ImportMinuteTranscriptResponseDto;
-    expect(txtImportBody).toMatchObject({
-      status: 'created',
-      meetingId: secondFeishuMeetingId,
-      segmentCount: 2,
-      parseWarnings: [],
-    });
-
-    const transcriptRes = await http
-      .get(`/minutes/${txtImportBody.minuteId}/transcript`)
-      .expect(200);
-    const txtTranscriptBody = transcriptRes.body as TranscriptJsonResponseDto;
-    expect(txtTranscriptBody.data).toHaveLength(2);
-    expect(txtTranscriptBody.data[0]).toMatchObject({
-      speakerName: '说话人 1',
-      startTime: '00:00:01',
-      endTime: '00:00:08',
-      text: '你好，这里是测试，123，可以听到吗？',
-      platformUser: null,
-      user: null,
-    });
   });
 });

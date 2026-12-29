@@ -13,6 +13,7 @@ import { ImportMinuteTranscriptDto } from '../dto/minute-import.dto';
 describe('MinuteImportService', () => {
   const orgId = 'org_1';
   const meetingId = 'c123456789012345678901234';
+  const speakerId = 'c223456789012345678901234';
   const authWithCreate: AuthContext = {
     authMethod: 'jwt',
     userId: 'user_1',
@@ -38,8 +39,7 @@ describe('MinuteImportService', () => {
       {
         startTimeMs: 1000,
         endTimeMs: 4000,
-        speakerName: '张三',
-        speakerUnionId: 'on_union_1',
+        speakerId,
         text: '我们先确认方案边界。',
       },
     ],
@@ -55,10 +55,10 @@ describe('MinuteImportService', () => {
     service = new MinuteImportService(prisma as unknown as PrismaService);
   });
 
-  it('rejects when both segments and rawText are provided or both are missing', async () => {
+  it('rejects when segments is empty or invalid', async () => {
     await expect(
       service.importTranscript(
-        { ...baseDto(), rawText: '张三 00:00:01\n你好' },
+        { ...baseDto(), segments: [] },
         orgId,
         authWithCreate,
       ),
@@ -66,7 +66,10 @@ describe('MinuteImportService', () => {
 
     await expect(
       service.importTranscript(
-        { ...baseDto(), segments: undefined, rawText: undefined },
+        {
+          ...baseDto(),
+          segments: [{ startTimeMs: 5000, endTimeMs: 1000, text: '倒序时间' }],
+        },
         orgId,
         authWithCreate,
       ),
@@ -180,12 +183,38 @@ describe('MinuteImportService', () => {
       sourcePlatform: MeetingPlatform.FEISHU,
       externalRecordId: 'obcn123456',
       segmentCount: 12,
-      parseWarnings: [],
     });
     expect(tx.minute.create).not.toHaveBeenCalled();
   });
 
-  it('strips URL query parameters from audit metadata and upserts PlatformUser without binding localUserId', async () => {
+  it('rejects unknown or platform-mismatched speakerId', async () => {
+    prisma.meeting.findFirst.mockResolvedValue({
+      id: meetingId,
+      platform: MeetingPlatform.FEISHU,
+      startAt: new Date('2026-12-01T08:00:00Z'),
+      scheduledStartAt: null,
+    });
+    const tx = {
+      minute: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null),
+      },
+      platformUser: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (fn: (client: typeof tx) => unknown) => fn(tx),
+    );
+
+    await expect(
+      service.importTranscript(baseDto(), orgId, authWithUpdate),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('validates speakerId, backfills speakerName from PlatformUser, and strips URL query parameters', async () => {
     prisma.meeting.findFirst.mockResolvedValue({
       id: meetingId,
       platform: MeetingPlatform.FEISHU,
@@ -195,7 +224,9 @@ describe('MinuteImportService', () => {
 
     const tx = {
       platformUser: {
-        upsert: jest.fn().mockResolvedValue({ id: 'pu_1' }),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: speakerId, displayName: '张三' }]),
       },
       minute: {
         findFirst: jest
@@ -228,16 +259,26 @@ describe('MinuteImportService', () => {
       segmentCount: 1,
     });
 
-    expect(tx.platformUser.upsert).toHaveBeenCalledWith(
+    expect(tx.platformUser.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          unique_platform_union_user: {
-            platform: Platform.FEISHU,
-            ptUnionId: 'on_union_1',
-          },
+          id: { in: [speakerId] },
+          platform: Platform.FEISHU,
+          deletedAt: null,
         },
       }),
     );
+    const segmentCalls = tx.transcriptSegment.createMany.mock.calls as Array<
+      [
+        {
+          data: Array<{ speakerId: string | null; speakerName: string | null }>;
+        },
+      ]
+    >;
+    expect(segmentCalls[0][0].data[0]).toMatchObject({
+      speakerId,
+      speakerName: '张三',
+    });
     const minuteCreateCalls = tx.minute.create.mock.calls as Array<
       [{ data: { metadata: { importAudit: { sourceUrl: string } } } }]
     >;

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDate,
@@ -39,30 +40,19 @@ export class ImportTranscriptSegmentDto {
   @IsNotEmpty()
   text: string;
 
+  @ApiPropertyOptional({
+    description:
+      '说话人对应的 Nove PlatformUser ID（CUID，可从会议参会人列表获取）；未知或存在重名冲突时可留空',
+  })
+  @IsOptional()
+  @Matches(/^c[a-z0-9]{24}$/i, { message: 'speakerId 必须是合法的 CUID' })
+  speakerId?: string;
+
   @ApiPropertyOptional({ description: '说话人显示名', maxLength: 100 })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   speakerName?: string;
-
-  @ApiPropertyOptional({
-    description:
-      '来源平台的说话人唯一标识（如飞书 union_id）；仅用于关联 PlatformUser，不会自动绑定 Nove 本地用户',
-    maxLength: 128,
-  })
-  @IsOptional()
-  @IsString()
-  @MaxLength(128)
-  speakerUnionId?: string;
-
-  @ApiPropertyOptional({
-    description: '来源平台的说话人用户 ID（如飞书 open_id / user_id）',
-    maxLength: 128,
-  })
-  @IsOptional()
-  @IsString()
-  @MaxLength(128)
-  speakerUserId?: string;
 
   @ApiPropertyOptional({
     description: '识别置信度（0.0 - 1.0）',
@@ -98,32 +88,15 @@ export class ImportMinuteTranscriptDto {
   @Length(1, 100)
   externalRecordId: string;
 
-  @ApiPropertyOptional({
-    description: '结构化逐字稿片段（与 rawText 二选一，优先使用）',
+  @ApiProperty({
+    description: '结构化逐字稿片段数组',
     type: [ImportTranscriptSegmentDto],
   })
-  @IsOptional()
   @IsArray()
+  @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => ImportTranscriptSegmentDto)
-  segments?: ImportTranscriptSegmentDto[];
-
-  @ApiPropertyOptional({
-    description: '原始导出 TXT 逐字稿（与 segments 二选一）',
-  })
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  rawText?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'TXT 解析遇到缺少时间戳或无法识别的行时是否允许继续导入并输出 parseWarnings；默认 false（严格校验报错）',
-    default: false,
-  })
-  @IsOptional()
-  @IsBoolean()
-  allowPartialTxtParse?: boolean = false;
+  segments: ImportTranscriptSegmentDto[];
 
   @ApiPropertyOptional({
     description: '源平台妙记链接（仅作溯源记录，不存储授权凭据）',
@@ -172,14 +145,6 @@ export class ImportMinuteTranscriptDto {
   allowTimeMismatch?: boolean = false;
 }
 
-export class MinuteImportParseWarningDto {
-  @ApiProperty({ description: '出现异常的行号（从 1 开始）' })
-  lineNumber: number;
-
-  @ApiProperty({ description: '解析异常原因' })
-  reason: string;
-}
-
 export class ImportMinuteTranscriptResponseDto {
   @ApiProperty({
     description: '导入执行结果',
@@ -208,10 +173,4 @@ export class ImportMinuteTranscriptResponseDto {
 
   @ApiProperty({ description: '导入或已存在的转写片段数量' })
   segmentCount: number;
-
-  @ApiProperty({
-    description: 'TXT 解析告警（结构化导入为空数组）',
-    type: [MinuteImportParseWarningDto],
-  })
-  parseWarnings: MinuteImportParseWarningDto[];
 }

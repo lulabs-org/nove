@@ -18,9 +18,7 @@ import type { AuthContext } from '@/auth/types/auth-context.interface';
 import {
   ImportMinuteTranscriptDto,
   ImportMinuteTranscriptResponseDto,
-  MinuteImportParseWarningDto,
 } from '../dto/minute-import.dto';
-import { parseFeishuTranscriptTxt } from '../utils/feishu-transcript-txt.parser';
 
 const SEGMENT_BATCH_SIZE = 500;
 const TIME_MISMATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
@@ -29,9 +27,8 @@ interface NormalizedSegment {
   startTimeMs: number;
   endTimeMs: number;
   text: string;
+  speakerId: string | null;
   speakerName: string | null;
-  speakerUnionId: string | null;
-  speakerUserId: string | null;
   confidence: number | null;
 }
 
@@ -89,17 +86,8 @@ export class MinuteImportService {
       );
     }
 
-    const hasSegments = Array.isArray(dto.segments) && dto.segments.length > 0;
-    const hasRawText =
-      typeof dto.rawText === 'string' && dto.rawText.trim().length > 0;
-
-    if (hasSegments && hasRawText) {
-      throw new BadRequestException(
-        'segments 与 rawText 只能二选一，请不要同时传入',
-      );
-    }
-    if (!hasSegments && !hasRawText) {
-      throw new BadRequestException('必须提供非空的 segments 或 rawText');
+    if (!Array.isArray(dto.segments) || dto.segments.length === 0) {
+      throw new BadRequestException('segments 必须是非空数组');
     }
 
     if (
@@ -120,8 +108,7 @@ export class MinuteImportService {
       );
     }
 
-    const { segments: normalizedSegments, parseWarnings } =
-      this.normalizeInputSegments(dto, hasSegments);
+    const normalizedSegments = this.normalizeInputSegments(dto);
 
     const meeting = await this.prisma.meeting.findFirst({
       where: { id: dto.meetingId, orgId, deletedAt: null },
@@ -208,42 +195,38 @@ export class MinuteImportService {
               sourcePlatform,
               externalRecordId,
               segmentCount: existingTranscript?._count.segments ?? 0,
-              parseWarnings: [],
             };
           }
 
-          // 仅当显式传入平台唯一身份（speakerUnionId）时才关联 PlatformUser，绝不自动绑定本地 User
-          const speakerIdByUnionId = new Map<string, string>();
-          for (const seg of normalizedSegments) {
-            if (
-              !seg.speakerUnionId ||
-              speakerIdByUnionId.has(seg.speakerUnionId)
-            ) {
-              continue;
-            }
-            const platformUser = await tx.platformUser.upsert({
+          // 校验显式传入的 speakerId（PlatformUser.id）存在且与当前会议平台一致
+          const uniqueSpeakerIds = Array.from(
+            new Set(
+              normalizedSegments
+                .map((seg) => seg.speakerId)
+                .filter((id): id is string => Boolean(id)),
+            ),
+          );
+          const speakerDisplayNameById = new Map<string, string | null>();
+          if (uniqueSpeakerIds.length > 0) {
+            const platformUsers = await tx.platformUser.findMany({
               where: {
-                unique_platform_union_user: {
-                  platform: userPlatform,
-                  ptUnionId: seg.speakerUnionId,
-                },
-              },
-              create: {
+                id: { in: uniqueSpeakerIds },
                 platform: userPlatform,
-                ptUnionId: seg.speakerUnionId,
-                ptUserId: seg.speakerUserId ?? undefined,
-                displayName: seg.speakerName ?? undefined,
-                lastSeenAt: now,
-              },
-              update: {
-                ...(seg.speakerName ? { displayName: seg.speakerName } : {}),
-                ...(seg.speakerUserId ? { ptUserId: seg.speakerUserId } : {}),
-                lastSeenAt: now,
                 deletedAt: null,
               },
-              select: { id: true },
+              select: { id: true, displayName: true },
             });
-            speakerIdByUnionId.set(seg.speakerUnionId, platformUser.id);
+            for (const pu of platformUsers) {
+              speakerDisplayNameById.set(pu.id, pu.displayName ?? null);
+            }
+            const missingIds = uniqueSpeakerIds.filter(
+              (id) => !speakerDisplayNameById.has(id),
+            );
+            if (missingIds.length > 0) {
+              throw new BadRequestException(
+                `找不到与平台 ${sourcePlatform} 匹配的 speakerId：${missingIds.join(', ')}`,
+              );
+            }
           }
 
           const baseMetadata =
@@ -259,17 +242,12 @@ export class MinuteImportService {
               sourcePlatform,
               externalRecordId,
               sourceUrl: sanitizedUrl,
-              inputFormat: hasSegments ? 'structured' : 'txt',
               importedAt: now.toISOString(),
               importedByUserId: auth?.userId ?? null,
               importedByAuthMethod: auth?.authMethod ?? null,
               importedByApiKeyId: auth?.apiKeyId ?? null,
               importedByOauthClientId: auth?.oauthClientId ?? null,
               segmentCount: normalizedSegments.length,
-              parseWarnings: parseWarnings.map((w) => ({
-                lineNumber: w.lineNumber,
-                reason: w.reason,
-              })),
             },
           } as Prisma.InputJsonValue;
 
@@ -348,10 +326,12 @@ export class MinuteImportService {
             await tx.transcriptSegment.createMany({
               data: batch.map((seg) => ({
                 transcriptId,
-                speakerId: seg.speakerUnionId
-                  ? (speakerIdByUnionId.get(seg.speakerUnionId) ?? null)
-                  : null,
-                speakerName: seg.speakerName,
+                speakerId: seg.speakerId,
+                speakerName:
+                  seg.speakerName ??
+                  (seg.speakerId
+                    ? (speakerDisplayNameById.get(seg.speakerId) ?? null)
+                    : null),
                 startTimeMs: BigInt(seg.startTimeMs),
                 endTimeMs: BigInt(seg.endTimeMs),
                 text: seg.text,
@@ -368,7 +348,6 @@ export class MinuteImportService {
             sourcePlatform,
             externalRecordId,
             segmentCount: normalizedSegments.length,
-            parseWarnings,
           };
         },
         {
@@ -386,50 +365,28 @@ export class MinuteImportService {
 
   private normalizeInputSegments(
     dto: ImportMinuteTranscriptDto,
-    hasSegments: boolean,
-  ): {
-    segments: NormalizedSegment[];
-    parseWarnings: MinuteImportParseWarningDto[];
-  } {
-    if (hasSegments) {
-      const normalized = dto.segments!.map((seg, index) => {
-        const text = seg.text.trim();
-        if (!text) {
-          throw new BadRequestException(`第 ${index + 1} 条转写片段文本为空`);
-        }
-        if (seg.endTimeMs < seg.startTimeMs) {
-          throw new BadRequestException(
-            `第 ${index + 1} 条转写片段结束时间早于开始时间`,
-          );
-        }
-        return {
-          startTimeMs: seg.startTimeMs,
-          endTimeMs: seg.endTimeMs,
-          text,
-          speakerName: seg.speakerName?.trim() || null,
-          speakerUnionId: seg.speakerUnionId?.trim() || null,
-          speakerUserId: seg.speakerUserId?.trim() || null,
-          confidence: seg.confidence ?? null,
-        };
-      });
-
-      normalized.sort((a, b) => a.startTimeMs - b.startTimeMs);
-      return { segments: normalized, parseWarnings: [] };
-    }
-
-    const parsed = parseFeishuTranscriptTxt(dto.rawText!, {
-      allowPartialTxtParse: dto.allowPartialTxtParse ?? false,
+  ): NormalizedSegment[] {
+    const normalized = dto.segments.map((seg, index) => {
+      const text = seg.text.trim();
+      if (!text) {
+        throw new BadRequestException(`第 ${index + 1} 条转写片段文本为空`);
+      }
+      if (seg.endTimeMs < seg.startTimeMs) {
+        throw new BadRequestException(
+          `第 ${index + 1} 条转写片段结束时间早于开始时间`,
+        );
+      }
+      return {
+        startTimeMs: seg.startTimeMs,
+        endTimeMs: seg.endTimeMs,
+        text,
+        speakerId: seg.speakerId?.trim() || null,
+        speakerName: seg.speakerName?.trim() || null,
+        confidence: seg.confidence ?? null,
+      };
     });
-    const normalized: NormalizedSegment[] = parsed.segments.map((seg) => ({
-      startTimeMs: seg.startTimeMs,
-      endTimeMs: seg.endTimeMs,
-      text: seg.text,
-      speakerName: seg.speakerName,
-      speakerUnionId: null,
-      speakerUserId: null,
-      confidence: null,
-    }));
+
     normalized.sort((a, b) => a.startTimeMs - b.startTimeMs);
-    return { segments: normalized, parseWarnings: parsed.warnings };
+    return normalized;
   }
 }
