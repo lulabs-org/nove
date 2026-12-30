@@ -208,7 +208,8 @@ export function RoleManagement() {
   const [activePermissionTab, setActivePermissionTab] = useState<'functional' | 'dataRules'>(
     'functional'
   );
-  const [selectedDataRuleIds, setSelectedDataRuleIds] = useState<string[]>([]);
+  // Unsaved data rule selection; null until the user changes the loaded rules.
+  const [dataRuleDraft, setDataRuleDraft] = useState<string[] | null>(null);
 
   const dataRulesQuery = useQuery({
     queryKey: ['role-management-all-data-rules'],
@@ -231,6 +232,22 @@ export function RoleManagement() {
 
   const roles = rolesQuery.data?.data || [];
   const selectedRole = roles.find((role) => role.id === selectedRoleId) || roles[0];
+
+  const roleDataRulesQuery = useQuery({
+    queryKey: ['role-management-role-data-rules', selectedRole?.id],
+    queryFn: () => roleManagementApi.getRoleDataRules(selectedRole!.id),
+    enabled: permissionModalOpen && !!selectedRole,
+    // Saving overwrites every rule of the role, so always start from the latest ones.
+    staleTime: 0,
+    // A focus refetch would block saving while the user is editing.
+    refetchOnWindowFocus: false,
+  });
+  // An idle fetch status also rules out cached rules whose refresh is running or paused offline.
+  const roleDataRulesReady =
+    roleDataRulesQuery.isSuccess && roleDataRulesQuery.fetchStatus === 'idle';
+  const roleDataRulesFailed = roleDataRulesQuery.isError && !roleDataRulesQuery.isFetching;
+  const selectedDataRuleIds =
+    dataRuleDraft ?? (roleDataRulesQuery.data || []).map((rule) => rule.id);
 
   const membersQuery = useQuery({
     queryKey: [
@@ -495,14 +512,7 @@ export function RoleManagement() {
     setPermissionResource('all');
     setShowSelectedPermissions(false);
     setActivePermissionTab('functional');
-    roleManagementApi
-      .getRoleDataRules(selectedRole.id)
-      .then((rules) => {
-        setSelectedDataRuleIds(rules.map((r) => r.id));
-      })
-      .catch(() => {
-        setSelectedDataRuleIds([]);
-      });
+    setDataRuleDraft(null);
     setPermissionModalOpen(true);
   };
 
@@ -519,7 +529,7 @@ export function RoleManagement() {
   };
 
   const handleSaveRolePermissions = () => {
-    if (!selectedRole) return;
+    if (!selectedRole || !roleDataRulesReady) return;
     updateRolePermissionsMutation.mutate({
       roleId: selectedRole.id,
       permissionIds: permissionCheckedKeys,
@@ -1036,8 +1046,21 @@ export function RoleManagement() {
         cancelText="取消"
         width={960}
         confirmLoading={updateRolePermissionsMutation.isPending}
+        okButtonProps={{ disabled: !roleDataRulesReady }}
         destroyOnHidden
       >
+        {roleDataRulesFailed && (
+          <Alert
+            type="error"
+            showIcon
+            title="加载数据规则失败，暂时无法保存"
+            action={
+              <Button size="small" onClick={() => void roleDataRulesQuery.refetch()}>
+                重试
+              </Button>
+            }
+          />
+        )}
         <Tabs
           activeKey={activePermissionTab}
           onChange={(key) => setActivePermissionTab(key as 'functional' | 'dataRules')}
@@ -1152,7 +1175,7 @@ export function RoleManagement() {
             },
             {
               key: 'dataRules',
-              label: `数据规则 (${selectedDataRuleIds.length})`,
+              label: roleDataRulesReady ? `数据规则 (${selectedDataRuleIds.length})` : '数据规则',
               children: (
                 <div className="org-role-data-rules-pane">
                   <Alert
@@ -1161,7 +1184,12 @@ export function RoleManagement() {
                     style={{ marginBottom: 12 }}
                     message="为该角色分配生效的数据规则。登录后，系统会自动合并该用户拥有的所有数据规则，并通过 CASL 引擎在数据库查询时动态执行数据隔离。"
                   />
-                  {dataRulesQuery.isLoading ? (
+                  {roleDataRulesFailed ? (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="未能加载该角色的数据规则"
+                    />
+                  ) : dataRulesQuery.isLoading || !roleDataRulesReady ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="规则加载中..." />
                   ) : !dataRulesQuery.data?.data?.length ? (
                     <Empty
@@ -1196,10 +1224,10 @@ export function RoleManagement() {
                                   key={rule.id}
                                   className={`org-role-data-rule-card${isChecked ? ' is-selected' : ''}`}
                                   onClick={() => {
-                                    setSelectedDataRuleIds((prev) =>
+                                    setDataRuleDraft(
                                       isChecked
-                                        ? prev.filter((id) => id !== rule.id)
-                                        : [...prev, rule.id]
+                                        ? selectedDataRuleIds.filter((id) => id !== rule.id)
+                                        : [...selectedDataRuleIds, rule.id]
                                     );
                                   }}
                                 >
