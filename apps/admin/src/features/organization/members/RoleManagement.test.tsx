@@ -390,6 +390,27 @@ describe('RoleManagement', () => {
       );
     });
 
+    it('requests the rules again when reopened during a pending load', async () => {
+      const first = deferred<unknown[]>();
+      const second = deferred<unknown[]>();
+      apiMocks.getRoleDataRules
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      await openRules('实习生');
+      await closeModal();
+      await openRules('实习生');
+      await waitFor(() => expect(apiMocks.getRoleDataRules).toHaveBeenCalledTimes(2));
+
+      await act(async () => first.resolve([viewAll]));
+      expect(saveButton()).toBeDisabled();
+      await act(async () => second.resolve([viewOwn]));
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+      fireEvent.click(saveButton());
+      await waitFor(() =>
+        expect(apiMocks.setRoleDataRules).toHaveBeenCalledWith('role-b', ['rule-own'])
+      );
+    });
+
     it('blocks saving after a failed load until a retry succeeds', async () => {
       apiMocks.getRoleDataRules.mockRejectedValueOnce(new Error('Server error'));
       apiMocks.getRoleDataRules.mockResolvedValue([viewOwn]);

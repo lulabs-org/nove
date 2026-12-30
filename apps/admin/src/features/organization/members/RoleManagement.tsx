@@ -505,8 +505,12 @@ export function RoleManagement() {
     setRoleModalOpen(true);
   };
 
-  const handleOpenPermissionModal = () => {
+  const handleOpenPermissionModal = async () => {
     if (!selectedRole) return;
+    // Reopening would otherwise reuse a pending request that may predate the latest save.
+    await queryClient.cancelQueries({
+      queryKey: ['role-management-role-data-rules', selectedRole.id],
+    });
     setPermissionCheckedKeys(selectedRole.permissionIds || []);
     setPermissionKeyword('');
     setPermissionResource('all');
@@ -836,7 +840,7 @@ export function RoleManagement() {
                       <span>
                         <Button
                           icon={<SafetyCertificateOutlined />}
-                          onClick={handleOpenPermissionModal}
+                          onClick={() => void handleOpenPermissionModal()}
                           disabled={selectedRole.type === 'SYSTEM'}
                         >
                           配置权限
