@@ -20,6 +20,7 @@ import { PrismaModule } from '@/prisma/prisma.module';
 import { HttpModule } from '@nestjs/axios';
 import { DriveModule } from '@/drive/drive.module';
 import { MinuteFileDriveService } from './services/minute-file-drive.service';
+import { MinuteImportService } from './services/minute-import.service';
 
 @Module({
   imports: [PrismaModule, LlmModule, HttpModule, DriveModule],
@@ -43,9 +44,11 @@ import { MinuteFileDriveService } from './services/minute-file-drive.service';
     TranscriptRepository,
     PlatformUserTranscriptRepository,
     MinuteFileDriveService,
+    MinuteImportService,
   ],
   exports: [
     MinuteService,
+    MinuteImportService,
     MinuteSummaryService,
     SpeakerSummaryCrudService,
     SpeakerSummaryService,
