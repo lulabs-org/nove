@@ -20,14 +20,13 @@ import Spin from 'antd/es/spin';
 import Tag from 'antd/es/tag';
 import Upload from 'antd/es/upload';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { driveApi } from '../api/driveApi';
 import { toDriveFileReference } from '../lib/driveFileReference';
+import { uploadDriveFile } from '../lib/uploadDriveFile';
 import { driveNodesKey, useDriveNodes, useDriveSpaces } from '../hooks/useDriveQueries';
 import type { DriveNode } from '../model/types';
 import { useProjectCoverUrl } from '../../projects/hooks/useProjectCoverUrl';
-
-const PART_SIZE = 16 * 1024 * 1024;
 
 function isAllowedMedia(node: DriveNode, mediaType: 'image' | 'video' | 'document'): boolean {
   return (
@@ -37,48 +36,6 @@ function isAllowedMedia(node: DriveNode, mediaType: 'image' | 'video' | 'documen
       ? Boolean(node.contentType?.startsWith('image/')) || node.contentType === 'application/pdf'
       : Boolean(node.contentType?.startsWith(`${mediaType}/`)))
   );
-}
-
-async function calculateSha256(file: File): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join(
-    ''
-  );
-}
-
-async function uploadMedia(
-  spaceId: string,
-  parentId: string | null,
-  file: File
-): Promise<DriveNode> {
-  const checksum = await calculateSha256(file);
-  const session = await driveApi.createUploadSession(spaceId, parentId, file, checksum);
-  try {
-    const partSize = session.recommendedPartSizeBytes || PART_SIZE;
-    const partNumbers = Array.from(
-      { length: Math.ceil(file.size / partSize) },
-      (_, index) => index + 1
-    );
-    const signed = await driveApi.signParts(session.id, partNumbers);
-    const completed: Array<{ number: number; etag: string }> = [];
-
-    for (const part of signed.parts) {
-      const start = (part.partNumber - 1) * partSize;
-      const response = await fetch(part.url, {
-        method: 'PUT',
-        body: file.slice(start, Math.min(file.size, start + partSize)),
-      });
-      if (!response.ok) throw new Error(`分片 ${part.partNumber} 上传失败`);
-      const etag = response.headers.get('etag');
-      if (!etag) throw new Error('OSS CORS 必须暴露 ETag 响应头');
-      completed.push({ number: part.partNumber, etag });
-    }
-
-    return await driveApi.completeUpload(session.id, completed);
-  } catch (error) {
-    await driveApi.abortUpload(session.id).catch(() => undefined);
-    throw error;
-  }
 }
 
 export function ProjectCoverAvatar({ reference }: { reference?: string | null }) {
@@ -118,6 +75,7 @@ export function DriveMediaPicker({
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>();
   const [path, setPath] = useState<DriveNode[]>([]);
   const [uploading, setUploading] = useState(false);
+  const uploadRef = useRef<AbortController | null>(null);
   const previewUrl = useProjectCoverUrl(value);
   const parentId = path.at(-1)?.id ?? null;
 
@@ -135,10 +93,21 @@ export function DriveMediaPicker({
   );
   const loading = spacesQuery.isFetching || nodesQuery.isFetching;
 
+  useEffect(() => () => uploadRef.current?.abort(), []);
+
+  // The form around the picker can outlive this dialog and move on to another record, so an
+  // upload must not report back once the dialog is closed.
+  const closePicker = () => {
+    uploadRef.current?.abort();
+    uploadRef.current = null;
+    setUploading(false);
+    setOpen(false);
+  };
+
   const selectImage = (node: DriveNode) => {
     if (!node.fileId) return;
     onChange?.(toDriveFileReference(node.fileId));
-    setOpen(false);
+    closePicker();
     message.success(`已选择云盘${mediaLabel}`);
   };
 
@@ -160,9 +129,14 @@ export function DriveMediaPicker({
       return Upload.LIST_IGNORE;
     }
 
+    uploadRef.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    uploadRef.current = controller;
     setUploading(true);
     try {
       const root = await driveApi.listNodes(spaceId, null);
+      signal.throwIfAborted();
       let folder = root.items.find((node) => node.type === 'FOLDER' && node.name === label);
       if (!folder) {
         const legacyFolder = root.items.find(
@@ -172,7 +146,7 @@ export function DriveMediaPicker({
           ? await driveApi.rename(legacyFolder.id, label)
           : await driveApi.createFolder(spaceId, null, label);
       }
-      const node = await uploadMedia(spaceId, folder.id, file);
+      const node = await uploadDriveFile({ spaceId, parentId: folder.id, file, signal });
       if (!node.fileId) throw new Error('上传完成后未返回云盘文件标识');
       onChange?.(toDriveFileReference(node.fileId));
       setOpen(false);
@@ -182,9 +156,13 @@ export function DriveMediaPicker({
           : `${label}已上传，安全校验完成后即可预览`
       );
     } catch (error) {
+      if (signal.aborted) return Upload.LIST_IGNORE;
       message.error(error instanceof Error ? error.message : `${label}上传失败`);
     } finally {
-      setUploading(false);
+      if (uploadRef.current === controller) {
+        uploadRef.current = null;
+        setUploading(false);
+      }
       // Also after a failure: the target folder may already have been created.
       void queryClient.invalidateQueries({ queryKey: driveNodesKey(spaceId) });
     }
@@ -251,7 +229,7 @@ export function DriveMediaPicker({
         open={open}
         width={720}
         footer={null}
-        onCancel={() => setOpen(false)}
+        onCancel={closePicker}
         destroyOnHidden
       >
         {organizationSpaces.length > 1 ? (

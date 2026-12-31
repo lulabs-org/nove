@@ -1,5 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import Form from 'antd/es/form';
+import message from 'antd/es/message';
+import Modal from 'antd/es/modal';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DriveMediaPicker } from './DriveMediaPicker';
 
@@ -12,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   signParts: vi.fn(),
   completeUpload: vi.fn(),
   abortUpload: vi.fn(),
+  trash: vi.fn(),
 }));
 
 vi.mock('../api/driveApi', () => ({
@@ -274,5 +279,172 @@ describe('Product media picker', () => {
 
     await waitFor(() => expect(isLoading()).toBe(false));
     expect(screen.queryByText('目录A')).not.toBeInTheDocument();
+  });
+});
+
+type UploadedNode = { id: string; fileId: string; fileStatus: string };
+const uploadedNode = (id: string): UploadedNode => ({
+  id: `node-${id}`,
+  fileId: id,
+  fileStatus: 'ACTIVE',
+});
+
+// One form instance edits every record, as on the product and project pages. The form is not
+// reset on close, because that remounts the picker and would hide a missing cancellation.
+function RecordEditor() {
+  const [form] = Form.useForm<{ image?: string }>();
+  const [open, setOpen] = useState(false);
+  const image = Form.useWatch('image', form);
+  const edit = (id: string) => {
+    form.setFieldsValue({ image: `drive://file/original-${id}` });
+    setOpen(true);
+  };
+  return (
+    <>
+      <button onClick={() => edit('A')}>编辑A</button>
+      <button onClick={() => edit('B')}>编辑B</button>
+      <button onClick={() => setOpen(false)}>关闭编辑</button>
+      <output>{image}</output>
+      <Modal open={open} footer={null} forceRender destroyOnHidden>
+        <Form form={form}>
+          <Form.Item name="image">
+            <DriveMediaPicker orgId="org-1" label="产品图片" entityLabel="产品" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+function renderEditor() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RecordEditor />
+    </QueryClientProvider>
+  );
+}
+
+const currentImage = () => document.querySelector('output')!.textContent;
+
+async function startUpload() {
+  fireEvent.click(screen.getByRole('button', { name: /上传到云盘/ }));
+  await screen.findByText('当前目录没有图片');
+  await waitFor(() => expect(isLoading()).toBe(false));
+  const file = new File(['abc'], 'cover.png', { type: 'image/png' });
+  Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(3) });
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+}
+
+function closePicker() {
+  const dialog = screen.getByText('选择产品图片').closest<HTMLElement>('.ant-modal')!;
+  fireEvent.click(within(dialog).getByRole('button', { name: /close|关闭/i }));
+}
+
+describe('Closing the media picker during an upload', () => {
+  const success = vi.spyOn(message, 'success');
+  const error = vi.spyOn(message, 'error');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listSpaces.mockResolvedValue([
+      { id: 'space-1', name: '组织云盘', type: 'ORG', orgId: 'org-1' },
+    ]);
+    mocks.listNodes.mockResolvedValue(page());
+    mocks.createPreviewUrl.mockResolvedValue({ url: 'https://preview.test', expiresInSeconds: 60 });
+    mocks.createFolder.mockResolvedValue({ id: 'folder-1' });
+    mocks.createUploadSession.mockResolvedValue({ id: 'session-1', recommendedPartSizeBytes: 16 });
+    mocks.signParts.mockResolvedValue({
+      parts: [{ partNumber: 1, url: 'https://upload.test/part' }],
+    });
+    mocks.abortUpload.mockResolvedValue(undefined);
+    mocks.trash.mockResolvedValue(undefined);
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('crypto', { subtle: { digest: async () => new ArrayBuffer(32) } });
+    vi.stubGlobal('fetch', async () => ({ ok: true, headers: new Headers({ etag: 'etag' }) }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('does not fill the uploaded file into the record edited next', async () => {
+    const complete = deferred<UploadedNode>();
+    mocks.completeUpload.mockReturnValue(complete.promise);
+    renderEditor();
+
+    fireEvent.click(screen.getByText('编辑A'));
+    await startUpload();
+    await waitFor(() => expect(mocks.completeUpload).toHaveBeenCalled());
+    closePicker();
+    fireEvent.click(screen.getByText('关闭编辑'));
+    fireEvent.click(screen.getByText('编辑B'));
+    await act(async () => complete.resolve(uploadedNode('new-A')));
+
+    await waitFor(() => expect(mocks.trash).toHaveBeenCalledWith('node-new-A'));
+    expect(currentImage()).toBe('drive://file/original-B');
+    expect(success).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('aborts the session without an error message while parts are uploading', async () => {
+    const fetchPart = vi.fn(
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          signal!.addEventListener('abort', () => reject(signal!.reason as Error));
+        })
+    );
+    vi.stubGlobal('fetch', fetchPart);
+    renderEditor();
+
+    fireEvent.click(screen.getByText('编辑A'));
+    await startUpload();
+    await waitFor(() => expect(fetchPart).toHaveBeenCalled());
+    closePicker();
+
+    await waitFor(() => expect(mocks.abortUpload).toHaveBeenCalledWith('session-1'));
+    expect(mocks.completeUpload).not.toHaveBeenCalled();
+    expect(currentImage()).toBe('drive://file/original-A');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('discards the upload when the picker unmounts', async () => {
+    const complete = deferred<UploadedNode>();
+    mocks.completeUpload.mockReturnValue(complete.promise);
+    const { unmount } = renderEditor();
+
+    fireEvent.click(screen.getByText('编辑A'));
+    await startUpload();
+    await waitFor(() => expect(mocks.completeUpload).toHaveBeenCalled());
+    unmount();
+    await act(async () => complete.resolve(uploadedNode('new-A')));
+
+    await waitFor(() => expect(mocks.trash).toHaveBeenCalledWith('node-new-A'));
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  it('keeps a new upload running when the cancelled one finishes', async () => {
+    const first = deferred<UploadedNode>();
+    const second = deferred<UploadedNode>();
+    mocks.completeUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderEditor();
+
+    fireEvent.click(screen.getByText('编辑A'));
+    await startUpload();
+    await waitFor(() => expect(mocks.completeUpload).toHaveBeenCalledTimes(1));
+    closePicker();
+    await waitFor(() => expect(screen.queryByText('选择产品图片')).not.toBeInTheDocument());
+    await startUpload();
+    await waitFor(() => expect(mocks.completeUpload).toHaveBeenCalledTimes(2));
+
+    await act(async () => first.resolve(uploadedNode('old')));
+    await waitFor(() => expect(mocks.trash).toHaveBeenCalledWith('node-old'));
+    expect(currentImage()).toBe('drive://file/original-A');
+    expect(document.querySelector('.ant-upload .ant-btn-loading')).not.toBeNull();
+
+    await act(async () => second.resolve(uploadedNode('new')));
+    await waitFor(() => expect(currentImage()).toBe('drive://file/new'));
+    expect(mocks.trash).toHaveBeenCalledTimes(1);
   });
 });
