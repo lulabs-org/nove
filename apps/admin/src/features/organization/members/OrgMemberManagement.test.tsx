@@ -211,6 +211,48 @@ describe('OrgMemberManagement member detail', () => {
     expect(drawer().queryByPlaceholderText('请输入职位')).not.toBeInTheDocument();
   });
 
+  it('reloads details that were requested before the save finished', async () => {
+    const saving = deferred<object>();
+    mocks.updateDepartments.mockReturnValue(saving.promise);
+    await renderPage();
+    openDetail('NO-002');
+    await startEdit();
+    save();
+    await waitFor(() => expect(mocks.updateDepartments).toHaveBeenCalled());
+    closeDrawer();
+    // Let the closed member leave the cache, so reopening is a first load again.
+    await settle(() => {});
+    const beforeSave = deferred<typeof memberB>();
+    mocks.getById.mockReturnValueOnce(beforeSave.promise);
+    openDetail('NO-002');
+    await waitFor(() => expect(mocks.getById).toHaveBeenCalledTimes(2));
+    mocks.getById.mockResolvedValue({ ...memberB, orgDisplayName: '李四（新）' });
+
+    await settle(() => saving.resolve({}));
+    await settle(() => beforeSave.resolve(memberB));
+
+    expect(await drawer().findByRole('heading', { name: '李四（新）' })).toBeInTheDocument();
+  });
+
+  it('blocks saving values from before the last save until the refresh settles', async () => {
+    await renderPage();
+    openDetail('NO-002');
+    await startEdit();
+    const refresh = deferred<typeof memberB>();
+    mocks.getById.mockReturnValueOnce(refresh.promise);
+    save();
+    await waitFor(() => expect(mocks.getById).toHaveBeenCalledTimes(2));
+    fireEvent.click(drawer().getByRole('button', { name: /取\s*消/ }));
+    await startEdit();
+
+    save();
+    await settle(() => {});
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+
+    await settle(() => refresh.resolve({ ...memberB, orgDisplayName: '李四（新）' }));
+    expect(await drawer().findByRole('heading', { name: '李四（新）' })).toBeInTheDocument();
+  });
+
   it('ignores a late failure of another member', async () => {
     const late = stallMemberA();
     await renderPage();

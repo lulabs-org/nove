@@ -635,7 +635,10 @@ export function OrgMemberManagement() {
       },
     });
 
-    await queryClient.invalidateQueries({ queryKey: ['org-member-detail', memberId] });
+    const detailKey = ['org-member-detail', memberId];
+    // A first load still in flight may predate the writes, and invalidating would reuse it.
+    await queryClient.cancelQueries({ queryKey: detailKey });
+    await queryClient.invalidateQueries({ queryKey: detailKey });
     // The drawer may show another member by now; keep that member's edit open.
     setDetailTarget((current) =>
       current?.memberId === memberId ? { ...current, editing: false } : current
@@ -1675,7 +1678,8 @@ export function OrgMemberManagement() {
               </Button>
               <Button
                 type="primary"
-                loading={submittingMember}
+                // Until a refresh settles, the form may hold values from before the last save.
+                loading={submittingMember || detailQuery.isFetching}
                 onClick={() => detailEditFormRef.current?.submit()}
               >
                 保存
