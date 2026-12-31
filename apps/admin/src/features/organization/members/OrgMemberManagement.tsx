@@ -18,6 +18,7 @@ import Tabs from 'antd/es/tabs';
 import Tag from 'antd/es/tag';
 import Tooltip from 'antd/es/tooltip';
 import Typography from 'antd/es/typography';
+import type { FormInstance } from 'antd/es/form';
 import type { MenuProps } from 'antd/es/menu';
 import type { TableProps } from 'antd/es/table';
 import {
@@ -37,7 +38,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { useMemo, useState, type CSSProperties, type Key } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type Key, type Ref } from 'react';
 import { Perm } from '../../../app/guards/Perm';
 import { useAuth } from '../../../shared/hooks/useAuth';
 import {
@@ -251,7 +252,7 @@ export function OrgMemberManagement() {
   });
 
   const [memberForm] = Form.useForm<MemberFormValues>();
-  const [detailEditForm] = Form.useForm<MemberFormValues>();
+  const detailEditFormRef = useRef<FormInstance<MemberFormValues>>(null);
   const createMemberType = Form.useWatch('type', memberForm);
   const [departmentForm] = Form.useForm<DepartmentFormValues>();
   const [batchDepartmentForm] = Form.useForm<BatchDepartmentValues>();
@@ -261,10 +262,9 @@ export function OrgMemberManagement() {
   const [departmentModalMode, setDepartmentModalMode] = useState<DepartmentModalMode>('create');
   const [editingDepartment, setEditingDepartment] = useState<DepartmentTreeDto | null>(null);
   const [batchDepartmentOpen, setBatchDepartmentOpen] = useState(false);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailMember, setDetailMember] = useState<OrgMemberDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailEditing, setDetailEditing] = useState(false);
+  const [detailTarget, setDetailTarget] = useState<{ memberId: string; editing: boolean } | null>(
+    null
+  );
   const [treePaneWidth, setTreePaneWidth] = useState(TREE_PANE_DEFAULT_WIDTH);
   const [treePaneCollapsed, setTreePaneCollapsed] = useState(false);
 
@@ -295,6 +295,18 @@ export function OrgMemberManagement() {
     queryFn: () => orgMemberApi.list(currentOrgId!, { page: 1, pageSize: 1000 }),
     enabled: !!currentOrgId && departmentModalOpen,
   });
+
+  const detailQuery = useQuery({
+    queryKey: ['org-member-detail', detailTarget?.memberId],
+    queryFn: () => orgMemberApi.getById(detailTarget!.memberId),
+    enabled: Boolean(detailTarget),
+    // The edit form is filled once from this data, so never open it from an old copy.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const detailMember = detailQuery.data;
+  const detailEditing = Boolean(detailTarget?.editing && detailMember);
 
   const orgName = organization?.name || '当前组织';
   const allDepartments = useMemo(() => flattenDepartments(departmentTree), [departmentTree]);
@@ -595,50 +607,15 @@ export function OrgMemberManagement() {
     await createMemberMutation.mutateAsync(buildCreateMemberPayload(values, departmentIds));
   };
 
-  const openDetailDrawer = async (record: OrgMember, edit = false) => {
-    setDetailOpen(true);
-    setDetailLoading(true);
-    setDetailEditing(false);
-    try {
-      const detail = await orgMemberApi.getById(record.id);
-      setDetailMember(detail);
-      if (edit) {
-        setDetailEditing(true);
-        fillDetailEditForm(detail);
-      }
-    } catch {
-      message.error('获取成员详情失败');
-    } finally {
-      setDetailLoading(false);
-    }
+  const openDetailDrawer = (record: OrgMember, editing = false) => {
+    setDetailTarget({ memberId: record.id, editing });
   };
 
-  const fillDetailEditForm = (detail: OrgMemberDetail) => {
-    detailEditForm.setFieldsValue({
-      type: detail.type as MemberType,
-      orgDisplayName: displayString(detail.orgDisplayName),
-      employeeNo: displayString(detail.employeeNo),
-      primaryDeptId: displayString(detail.primaryDeptId) || undefined,
-      departmentIds: detail.departments?.map((dept) => dept.id) || [],
-      externalCompany: displayString(detail.externalCompany),
-      title: displayString(detail.title),
-      joinedAt: detail.joinedAt ? dayjs(detail.joinedAt) : undefined,
-    });
-  };
-
-  const startDetailEdit = () => {
-    if (!detailMember) return;
-    fillDetailEditForm(detailMember);
-    setDetailEditing(true);
-  };
-
-  const saveDetailEdit = async () => {
-    if (!detailMember) return;
-    const values = await detailEditForm.validateFields();
+  const saveDetailEdit = async (memberId: string, values: MemberFormValues) => {
     const departmentIds = normalizeDepartmentIds(values.primaryDeptId, values.departmentIds);
 
     await updateMemberMutation.mutateAsync({
-      memberId: detailMember.id,
+      memberId,
       data: {
         type: values.type,
         orgDisplayName: values.orgDisplayName || undefined,
@@ -650,7 +627,7 @@ export function OrgMemberManagement() {
     });
 
     await updateDepartmentMutation.mutateAsync({
-      memberId: detailMember.id,
+      memberId,
       data: {
         primaryDeptId: values.primaryDeptId || null,
         departmentIds,
@@ -658,17 +635,15 @@ export function OrgMemberManagement() {
       },
     });
 
-    const latest = await orgMemberApi.getById(detailMember.id);
-    setDetailMember(latest);
-    setDetailEditing(false);
+    const detailKey = ['org-member-detail', memberId];
+    // A first load still in flight may predate the writes, and invalidating would reuse it.
+    await queryClient.cancelQueries({ queryKey: detailKey });
+    await queryClient.invalidateQueries({ queryKey: detailKey });
+    // The drawer may show another member by now; keep that member's edit open.
+    setDetailTarget((current) =>
+      current?.memberId === memberId ? { ...current, editing: false } : current
+    );
     message.success('成员信息已保存');
-  };
-
-  const closeDetailDrawer = () => {
-    setDetailOpen(false);
-    setDetailEditing(false);
-    setDetailMember(null);
-    detailEditForm.resetFields();
   };
 
   const handleTreePaneResizeStart = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -1182,65 +1157,13 @@ export function OrgMemberManagement() {
         />
 
         <div className="org-detail-footer">
-          <Button type="primary" onClick={startDetailEdit}>
+          <Button type="primary" onClick={() => openDetailDrawer(detailMember as OrgMember, true)}>
             编辑基本信息
           </Button>
         </div>
       </div>
     );
   };
-
-  const renderDetailEdit = () => (
-    <Form form={detailEditForm} layout="vertical" className="org-member-edit-form">
-      <Form.Item
-        label="姓名"
-        name="orgDisplayName"
-        rules={[{ required: true, message: '请输入姓名' }]}
-      >
-        <Input addonAfter={<BankOutlined />} placeholder="请输入姓名" />
-      </Form.Item>
-      <Form.Item label="别名" name="externalCompany">
-        <Input placeholder="请输入别名或外部公司" />
-      </Form.Item>
-      <Form.Item
-        label="成员类型"
-        name="type"
-        rules={[{ required: true, message: '请选择成员类型' }]}
-      >
-        <Select options={MEMBER_TYPE_OPTIONS} />
-      </Form.Item>
-      <Form.Item
-        label="部门"
-        name="departmentIds"
-        rules={[{ required: true, message: '请选择部门' }]}
-      >
-        <Select
-          allowClear
-          mode="multiple"
-          showSearch={{ optionFilterProp: 'label' }}
-          options={departmentOptions}
-          placeholder="请选择部门"
-        />
-      </Form.Item>
-      <Form.Item label="主部门" name="primaryDeptId">
-        <Select
-          allowClear
-          showSearch={{ optionFilterProp: 'label' }}
-          options={departmentOptions}
-          placeholder="请选择主部门"
-        />
-      </Form.Item>
-      <Form.Item label="职位" name="title">
-        <Input addonAfter={<BankOutlined />} placeholder="请输入职位" />
-      </Form.Item>
-      <Form.Item label="工号" name="employeeNo">
-        <Input placeholder="请输入工号" />
-      </Form.Item>
-      <Form.Item label="入职日期" name="joinedAt">
-        <DatePicker style={{ width: '100%' }} />
-      </Form.Item>
-    </Form>
-  );
 
   const renderMemberToolbar = () => (
     <div className="org-toolbar">
@@ -1738,25 +1661,139 @@ export function OrgMemberManagement() {
 
       <Drawer
         title="成员详情"
-        open={detailOpen}
+        open={Boolean(detailTarget)}
         size="large"
-        onClose={closeDetailDrawer}
-        loading={detailLoading}
+        onClose={() => setDetailTarget(null)}
+        loading={detailQuery.isLoading}
         className="org-member-detail-drawer"
         extra={
           detailEditing ? (
             <Space>
-              <Button onClick={() => setDetailEditing(false)}>取消</Button>
-              <Button type="primary" loading={submittingMember} onClick={saveDetailEdit}>
+              <Button
+                onClick={() =>
+                  setDetailTarget((current) => current && { ...current, editing: false })
+                }
+              >
+                取消
+              </Button>
+              <Button
+                type="primary"
+                // Until a refresh settles, the form may hold values from before the last save.
+                loading={submittingMember || detailQuery.isFetching}
+                onClick={() => detailEditFormRef.current?.submit()}
+              >
                 保存
               </Button>
             </Space>
           ) : null
         }
       >
-        {detailEditing ? renderDetailEdit() : renderDetailView()}
+        {detailEditing && detailMember ? (
+          <MemberEditForm
+            member={detailMember}
+            departmentOptions={departmentOptions}
+            formRef={detailEditFormRef}
+            onSubmit={saveDetailEdit}
+          />
+        ) : detailQuery.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            title="获取成员详情失败"
+            action={
+              <Button
+                size="small"
+                loading={detailQuery.isFetching}
+                onClick={() => detailQuery.refetch()}
+              >
+                重试
+              </Button>
+            }
+          />
+        ) : (
+          renderDetailView()
+        )}
       </Drawer>
     </div>
+  );
+}
+
+function MemberEditForm({
+  member,
+  departmentOptions,
+  formRef,
+  onSubmit,
+}: {
+  member: OrgMemberDetail;
+  departmentOptions: DepartmentOption[];
+  formRef: Ref<FormInstance<MemberFormValues>>;
+  onSubmit: (memberId: string, values: MemberFormValues) => void;
+}) {
+  return (
+    <Form<MemberFormValues>
+      ref={formRef}
+      layout="vertical"
+      className="org-member-edit-form"
+      initialValues={{
+        type: member.type as MemberType,
+        orgDisplayName: displayString(member.orgDisplayName),
+        employeeNo: displayString(member.employeeNo),
+        primaryDeptId: displayString(member.primaryDeptId) || undefined,
+        departmentIds: member.departments?.map((dept) => dept.id) || [],
+        externalCompany: displayString(member.externalCompany),
+        title: displayString(member.title),
+        joinedAt: member.joinedAt ? dayjs(member.joinedAt) : undefined,
+      }}
+      onFinish={(values) => onSubmit(member.id, values)}
+    >
+      <Form.Item
+        label="姓名"
+        name="orgDisplayName"
+        rules={[{ required: true, message: '请输入姓名' }]}
+      >
+        <Input addonAfter={<BankOutlined />} placeholder="请输入姓名" />
+      </Form.Item>
+      <Form.Item label="别名" name="externalCompany">
+        <Input placeholder="请输入别名或外部公司" />
+      </Form.Item>
+      <Form.Item
+        label="成员类型"
+        name="type"
+        rules={[{ required: true, message: '请选择成员类型' }]}
+      >
+        <Select options={MEMBER_TYPE_OPTIONS} />
+      </Form.Item>
+      <Form.Item
+        label="部门"
+        name="departmentIds"
+        rules={[{ required: true, message: '请选择部门' }]}
+      >
+        <Select
+          allowClear
+          mode="multiple"
+          showSearch={{ optionFilterProp: 'label' }}
+          options={departmentOptions}
+          placeholder="请选择部门"
+        />
+      </Form.Item>
+      <Form.Item label="主部门" name="primaryDeptId">
+        <Select
+          allowClear
+          showSearch={{ optionFilterProp: 'label' }}
+          options={departmentOptions}
+          placeholder="请选择主部门"
+        />
+      </Form.Item>
+      <Form.Item label="职位" name="title">
+        <Input addonAfter={<BankOutlined />} placeholder="请输入职位" />
+      </Form.Item>
+      <Form.Item label="工号" name="employeeNo">
+        <Input placeholder="请输入工号" />
+      </Form.Item>
+      <Form.Item label="入职日期" name="joinedAt">
+        <DatePicker style={{ width: '100%' }} />
+      </Form.Item>
+    </Form>
   );
 }
 
