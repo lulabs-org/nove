@@ -10,6 +10,10 @@ const apiMocks = vi.hoisted(() => ({
   listRoles: vi.fn(),
   roleOptions: vi.fn(),
   permissionTree: vi.fn(),
+  updateRole: vi.fn(),
+  getRoleDataRules: vi.fn(),
+  setRoleDataRules: vi.fn(),
+  listDataRules: vi.fn(),
 }));
 
 vi.mock('../../../app/guards/Perm', () => ({
@@ -25,11 +29,11 @@ vi.mock('./api/roleManagementApi', () => ({
     unbindMember: apiMocks.unbindMember,
     list: apiMocks.listRoles,
     create: vi.fn(),
-    update: vi.fn(),
+    update: apiMocks.updateRole,
     delete: vi.fn(),
     bindMember: vi.fn(),
-    getRoleDataRules: vi.fn().mockResolvedValue([]),
-    setRoleDataRules: vi.fn().mockResolvedValue([]),
+    getRoleDataRules: apiMocks.getRoleDataRules,
+    setRoleDataRules: apiMocks.setRoleDataRules,
   },
 }));
 
@@ -40,7 +44,7 @@ vi.mock('./api/orgMemberApi', () => ({
 vi.mock('../../governance/permissions/api/permissionManagementApi', () => ({
   permissionManagementApi: {
     permissionTree: apiMocks.permissionTree,
-    listDataRules: vi.fn().mockResolvedValue({ data: [], total: 0 }),
+    listDataRules: apiMocks.listDataRules,
   },
 }));
 
@@ -112,6 +116,10 @@ describe('RoleManagement', () => {
       totalPages: 1,
     });
     apiMocks.permissionTree.mockResolvedValue([]);
+    apiMocks.updateRole.mockResolvedValue({});
+    apiMocks.getRoleDataRules.mockResolvedValue([]);
+    apiMocks.setRoleDataRules.mockResolvedValue([]);
+    apiMocks.listDataRules.mockResolvedValue({ data: [], total: 0 });
   });
 
   afterEach(async () => {
@@ -266,5 +274,172 @@ describe('RoleManagement', () => {
     fireEvent.click(screen.getByRole('button', { name: '仅看已选' }));
     expect(screen.getByText('查看用户')).toBeInTheDocument();
     expect(screen.queryByText('创建用户')).not.toBeInTheDocument();
+  });
+
+  describe('role data rules', () => {
+    const rule = (id: string, name: string) => ({
+      id,
+      name,
+      code: id,
+      description: null,
+      resource: 'order',
+      action: 'read',
+      condition: '{}',
+      active: true,
+    });
+    const viewAll = rule('rule-all', '查看全部订单');
+    const viewOwn = rule('rule-own', '仅查看本人订单');
+
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    };
+
+    // Role queries are slow on this page in jsdom, so look elements up by text instead.
+    const button = (text: RegExp) => screen.getByText(text).closest('button')!;
+    const saveButton = () => button(/^保\s*存$/);
+    const ruleCheckbox = (name: string) =>
+      screen
+        .getByText(name)
+        .closest('.org-role-data-rule-card')!
+        .querySelector('input[type="checkbox"]')!;
+
+    const openRules = async (roleName: string) => {
+      fireEvent.click(await screen.findByText(roleName, { selector: '.org-role-item-name' }));
+      fireEvent.click(button(/^配置权限$/));
+      expect(await screen.findByText(`配置 ${roleName} 权限`)).toBeInTheDocument();
+      fireEvent.click(screen.getByText(/^数据规则/));
+    };
+
+    const closeModal = async () => {
+      fireEvent.click(button(/^取\s*消$/));
+      await waitFor(() => expect(screen.queryByText(/^数据规则/)).not.toBeInTheDocument());
+    };
+
+    beforeEach(() => {
+      const role = (id: string, name: string) => ({
+        id,
+        name,
+        code: id,
+        type: 'CUSTOM',
+        level: 10,
+        active: true,
+        permissionIds: [],
+        createdAt: '2026-08-25T00:00:00.000Z',
+        updatedAt: '2026-08-25T00:00:00.000Z',
+      });
+      apiMocks.listRoles.mockResolvedValue({
+        data: [role('role-a', '财务'), role('role-b', '实习生')],
+        total: 2,
+        page: 1,
+        pageSize: 100,
+        totalPages: 1,
+      });
+      apiMocks.listDataRules.mockResolvedValue({ data: [viewAll, viewOwn], total: 2 });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <RoleManagement />
+        </QueryClientProvider>
+      );
+    });
+
+    it('blocks saving until the rules of the opened role have loaded', async () => {
+      const intern = deferred<unknown[]>();
+      apiMocks.getRoleDataRules.mockImplementation((roleId: string) =>
+        roleId === 'role-a' ? Promise.resolve([viewAll]) : intern.promise
+      );
+      await openRules('财务');
+      expect(await screen.findByText('数据规则 (1)')).toBeInTheDocument();
+      await closeModal();
+
+      await openRules('实习生');
+      expect(screen.getByText('数据规则')).toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+      fireEvent.click(saveButton());
+      expect(apiMocks.setRoleDataRules).not.toHaveBeenCalled();
+
+      await act(async () => intern.resolve([viewOwn]));
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+      expect(ruleCheckbox('仅查看本人订单')).toBeChecked();
+      expect(ruleCheckbox('查看全部订单')).not.toBeChecked();
+      fireEvent.click(saveButton());
+      await waitFor(() =>
+        expect(apiMocks.setRoleDataRules).toHaveBeenCalledWith('role-b', ['rule-own'])
+      );
+    });
+
+    it('ignores a late response for the previously opened role', async () => {
+      const finance = deferred<unknown[]>();
+      apiMocks.getRoleDataRules.mockImplementation((roleId: string) =>
+        roleId === 'role-a' ? finance.promise : Promise.resolve([viewOwn])
+      );
+      await openRules('财务');
+      await closeModal();
+      await openRules('实习生');
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+
+      await act(async () => finance.resolve([viewAll]));
+      expect(ruleCheckbox('仅查看本人订单')).toBeChecked();
+      expect(ruleCheckbox('查看全部订单')).not.toBeChecked();
+      fireEvent.click(saveButton());
+      await waitFor(() =>
+        expect(apiMocks.setRoleDataRules).toHaveBeenCalledWith('role-b', ['rule-own'])
+      );
+    });
+
+    it('requests the rules again when reopened during a pending load', async () => {
+      const first = deferred<unknown[]>();
+      const second = deferred<unknown[]>();
+      apiMocks.getRoleDataRules
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      await openRules('实习生');
+      await closeModal();
+      await openRules('实习生');
+      await waitFor(() => expect(apiMocks.getRoleDataRules).toHaveBeenCalledTimes(2));
+
+      await act(async () => first.resolve([viewAll]));
+      expect(saveButton()).toBeDisabled();
+      await act(async () => second.resolve([viewOwn]));
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+      fireEvent.click(saveButton());
+      await waitFor(() =>
+        expect(apiMocks.setRoleDataRules).toHaveBeenCalledWith('role-b', ['rule-own'])
+      );
+    });
+
+    it('blocks saving after a failed load until a retry succeeds', async () => {
+      apiMocks.getRoleDataRules.mockRejectedValueOnce(new Error('Server error'));
+      apiMocks.getRoleDataRules.mockResolvedValue([viewOwn]);
+      await openRules('实习生');
+      expect(await screen.findByText('加载数据规则失败，暂时无法保存')).toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+      fireEvent.click(saveButton());
+      expect(apiMocks.updateRole).not.toHaveBeenCalled();
+      expect(apiMocks.setRoleDataRules).not.toHaveBeenCalled();
+
+      fireEvent.click(button(/^重\s*试$/));
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+      expect(screen.queryByText('加载数据规则失败，暂时无法保存')).not.toBeInTheDocument();
+      expect(ruleCheckbox('仅查看本人订单')).toBeChecked();
+    });
+
+    it('drops cancelled edits and can still clear every rule', async () => {
+      apiMocks.getRoleDataRules.mockResolvedValue([viewOwn]);
+      await openRules('实习生');
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+      fireEvent.click(ruleCheckbox('查看全部订单'));
+      expect(screen.getByText('数据规则 (2)')).toBeInTheDocument();
+      await closeModal();
+
+      await openRules('实习生');
+      expect(await screen.findByText('数据规则 (1)')).toBeInTheDocument();
+      fireEvent.click(ruleCheckbox('仅查看本人订单'));
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(apiMocks.setRoleDataRules).toHaveBeenCalledWith('role-b', []));
+    });
   });
 });
