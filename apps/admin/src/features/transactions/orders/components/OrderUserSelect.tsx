@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Select from 'antd/es/select';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useDebouncedValue } from '../../../../shared/hooks';
 import { mutator } from '../../../../shared/lib/api/mutator';
 import { orderApi } from '../api/orderApi';
 import type { OrderRelation, OrderUserOption } from '../types';
@@ -20,16 +21,11 @@ export function OrderUserSelect({
   placeholder,
 }: OrderUserSelectProps) {
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [search]);
+  const keyword = useDebouncedValue(search.trim());
 
   const usersQuery = useQuery({
-    queryKey: ['order-user-options', debouncedSearch],
-    queryFn: () => orderApi.searchUsers(debouncedSearch),
+    queryKey: ['order-user-options', keyword],
+    queryFn: () => orderApi.searchUsers(keyword),
     staleTime: 30_000,
   });
 
@@ -40,27 +36,33 @@ export function OrderUserSelect({
     staleTime: 60_000,
   });
 
+  // Until the debounce ends, the results still belong to the previous keyword.
+  const debouncing = search.trim() !== keyword;
+  const searching = debouncing || usersQuery.isFetching;
+
   const options = useMemo(() => {
+    if (debouncing) return [];
     const items = [...(usersQuery.data?.items ?? [])];
+    // The selected user may not match a keyword, so only add it to the unfiltered list.
+    if (keyword) return mergeOrderUserOptions(items);
     if (singleUserQuery.data && !items.some((u) => u.id === singleUserQuery.data?.id)) {
       items.unshift(singleUserQuery.data);
     }
     return mergeOrderUserOptions(items, initialUser);
-  }, [initialUser, usersQuery.data?.items, singleUserQuery.data]);
+  }, [debouncing, initialUser, keyword, usersQuery.data?.items, singleUserQuery.data]);
 
   return (
     <Select
       allowClear
-      showSearch
+      // searchValue is controlled because antd does not call onSearch when selecting clears the input.
+      showSearch={{ filterOption: false, searchValue: search, onSearch: setSearch }}
       value={value || undefined}
       options={options}
       placeholder={placeholder}
-      filterOption={false}
-      loading={usersQuery.isFetching}
+      loading={searching}
       notFoundContent={
-        usersQuery.isFetching ? '搜索中...' : usersQuery.isError ? '用户加载失败' : '未找到匹配用户'
+        searching ? '搜索中...' : usersQuery.isError ? '用户加载失败' : '未找到匹配用户'
       }
-      onSearch={setSearch}
       onChange={onChange}
     />
   );

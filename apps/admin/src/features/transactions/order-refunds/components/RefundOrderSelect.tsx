@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Select from 'antd/es/select';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useDebouncedValue } from '../../../../shared/hooks';
 import { orderApi } from '../../orders/api/orderApi';
 import type { RefundOrder } from '../types';
 
@@ -21,12 +22,7 @@ function label(order: OrderOption) {
 export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [keyword, setKeyword] = useState('');
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [search]);
+  const keyword = useDebouncedValue(search.trim());
 
   // No placeholderData: orders of the previous keyword must not be selectable under the new one.
   const results = useQuery({
@@ -50,18 +46,15 @@ export function RefundOrderSelect({ value, onChange, initialOrder }: Props) {
 
   return (
     <Select
-      showSearch
+      // searchValue is controlled because antd does not call onSearch when selecting clears the input.
+      showSearch={{ filterOption: false, searchValue: search, onSearch: setSearch }}
       allowClear
-      filterOption={false}
       value={value || undefined}
       options={options}
       loading={searching}
       placeholder="搜索订单号或客户"
       notFoundContent={searching ? '搜索中…' : results.isError ? '订单加载失败' : '未找到匹配订单'}
       onOpenChange={setOpen}
-      // Controlled, because antd does not call onSearch when selecting an option clears the input.
-      searchValue={search}
-      onSearch={setSearch}
       onChange={onChange}
     />
   );
