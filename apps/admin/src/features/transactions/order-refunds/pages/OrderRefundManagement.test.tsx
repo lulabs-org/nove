@@ -257,4 +257,38 @@ describe('OrderRefundManagement benefit calculation', () => {
       )
     );
   });
+
+  it('does not save a changed order after its applied amount was cleared', async () => {
+    await openEdit();
+    apply();
+    selectOrder('b');
+    await screen.findByText('¥59.40');
+    await waitFor(() => expect(days()).toHaveValue('12'));
+    expect(amount()).toHaveValue('');
+
+    save();
+    expect(await screen.findByText('更换订单后，请重新填写退款金额')).toBeInTheDocument();
+    expect(api.update).not.toHaveBeenCalled();
+
+    apply();
+    save();
+    await waitFor(() =>
+      expect(api.update).toHaveBeenCalledWith(
+        'refund-1',
+        expect.objectContaining({ orderId: 'b', refundAmount: 5940, benefitUsedDays: 12 })
+      )
+    );
+  });
+
+  it('restores the saved values when going back to the saved order', async () => {
+    await openEdit();
+    apply();
+    selectOrder('b');
+    await screen.findByText('¥59.40');
+    selectOrder('a');
+    await screen.findByText('¥3289.00');
+
+    expect(days()).toHaveValue('28');
+    expect(amount()).toHaveValue('1000');
+  });
 });

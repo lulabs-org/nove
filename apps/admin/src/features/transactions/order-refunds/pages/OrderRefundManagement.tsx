@@ -173,13 +173,33 @@ export function OrderRefundManagement() {
     if ('benefitUsedDays' in changed) daysEnteredManually.current = changed.benefitUsedDays != null;
     if ('refundAmount' in changed) amountFromSuggestion.current = false;
     if ('orderId' in changed) {
-      // Values derived from the previous order do not apply to the new one.
-      if (!daysEnteredManually.current) form.setFieldValue('benefitUsedDays', undefined);
-      if (amountFromSuggestion.current) form.setFieldValue('refundAmount', undefined);
-      amountFromSuggestion.current = false;
+      // Values derived from the previous order do not apply to the new one. Going back to the saved
+      // order brings back its saved values.
+      const saved = changed.orderId && changed.orderId === editing?.orderId ? editing : undefined;
+      if (!daysEnteredManually.current) {
+        form.setFieldValue('benefitUsedDays', saved?.benefitUsedDays ?? undefined);
+      }
+      if (amountFromSuggestion.current) {
+        form.setFieldValue('refundAmount', saved?.refundAmount ?? undefined);
+      }
       setCalculationOrderId(changed.orderId);
     }
   };
+
+  // An update omits empty fields and the API then keeps the saved value, which belongs to the
+  // previous order.
+  const requiredAfterOrderChange = (
+    field: 'benefitUsedDays' | 'refundAmount',
+    errorMessage: string
+  ) => ({
+    validator: (_: unknown, value?: number | null) => {
+      const orderId = form.getFieldValue('orderId');
+      const keepsSavedValue = value == null && editing?.[field] != null;
+      return keepsSavedValue && orderId && orderId !== editing.orderId
+        ? Promise.reject(new Error(errorMessage))
+        : Promise.resolve();
+    },
+  });
 
   const closeModal = () => {
     setModalOpen(false);
@@ -605,7 +625,11 @@ export function OrderRefundManagement() {
               </Col>
             )}
             <Col span={8}>
-              <Form.Item name="refundAmount" label="退款金额（分）">
+              <Form.Item
+                name="refundAmount"
+                label="退款金额（分）"
+                rules={[requiredAfterOrderChange('refundAmount', '更换订单后，请重新填写退款金额')]}
+              >
                 <InputNumber min={0} precision={0} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
@@ -618,15 +642,7 @@ export function OrderRefundManagement() {
               <Form.Item
                 name="benefitUsedDays"
                 rules={[
-                  ({ getFieldValue }) => ({
-                    // An update without days keeps the saved ones, which belong to the previous order.
-                    validator: (_, value?: number | null) => {
-                      const orderId = getFieldValue('orderId');
-                      return editing && orderId && orderId !== editing.orderId && value == null
-                        ? Promise.reject(new Error('更换订单后，请填写天数或重新核算'))
-                        : Promise.resolve();
-                    },
-                  }),
+                  requiredAfterOrderChange('benefitUsedDays', '更换订单后，请填写天数或重新核算'),
                 ]}
                 label={
                   <Space size={4}>
