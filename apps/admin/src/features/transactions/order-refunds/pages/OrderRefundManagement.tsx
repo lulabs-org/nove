@@ -7,6 +7,7 @@ import {
   SearchOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import Alert from 'antd/es/alert';
 import Button from 'antd/es/button';
 import Col from 'antd/es/col';
@@ -26,7 +27,7 @@ import Tooltip from 'antd/es/tooltip';
 import Typography from 'antd/es/typography';
 import type { TableProps } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Perm } from '../../../../app/guards/Perm';
 import {
   useTableDeleteMutation,
@@ -40,7 +41,6 @@ import { RefundOrderSelect } from '../components/RefundOrderSelect';
 import { ParentRefundSelect } from '../components/ParentRefundSelect';
 import { stripeRefundSyncApi } from '../api/stripeRefundSyncApi';
 import type {
-  BenefitCalculationPreview,
   CreateOrderRefund,
   OrderRefund,
   RefundChannel,
@@ -130,10 +130,10 @@ export function OrderRefundManagement() {
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<OrderRefund | null>(null);
-  const [calculationPreview, setCalculationPreview] = useState<BenefitCalculationPreview | null>(
-    null
-  );
-  const [isCalculating, setIsCalculating] = useState(false);
+  // Mirrors the form's orderId; undefined while the modal is closed.
+  const [calculationOrderId, setCalculationOrderId] = useState<string>();
+  const daysEnteredManually = useRef(false);
+  const amountFromSuggestion = useRef(false);
   const [resyncingCode, setResyncingCode] = useState<string | null>(null);
   const [form] = Form.useForm<RefundFormValues>();
 
@@ -143,30 +143,68 @@ export function OrderRefundManagement() {
     params: filters,
   });
 
-  const handleCalculateBenefit = async (orderId?: string) => {
-    if (!orderId) {
-      setCalculationPreview(null);
-      return;
+  // The result depends on the current time, so it is neither cached nor refetched in the background.
+  const calculation = useQuery({
+    queryKey: ['order-refund-calculation', calculationOrderId],
+    queryFn: () => orderRefundApi.previewCalculation(calculationOrderId!),
+    enabled: !!calculationOrderId,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const calculationPreview = calculation.isError ? undefined : calculation.data;
+
+  // dataUpdatedAt: recalculating may return an equal result, which must still fill an emptied field.
+  useEffect(() => {
+    if (calculationPreview && form.getFieldValue('benefitUsedDays') == null) {
+      form.setFieldValue('benefitUsedDays', calculationPreview.effectiveUsedDays);
     }
-    setIsCalculating(true);
-    try {
-      const preview = await orderRefundApi.previewCalculation(orderId);
-      setCalculationPreview(preview);
-      const currentDays = form.getFieldValue('benefitUsedDays');
-      if (currentDays === undefined || currentDays === null) {
-        form.setFieldValue('benefitUsedDays', preview.effectiveUsedDays);
+  }, [calculationPreview, calculation.dataUpdatedAt, form]);
+
+  const resetCalculation = (orderId?: string) => {
+    setCalculationOrderId(orderId);
+    daysEnteredManually.current = false;
+    amountFromSuggestion.current = false;
+  };
+
+  // Called for user input only, not for values set through the form instance.
+  const handleValuesChange = (changed: Partial<RefundFormValues>) => {
+    if ('benefitUsedDays' in changed) daysEnteredManually.current = changed.benefitUsedDays != null;
+    if ('refundAmount' in changed) amountFromSuggestion.current = false;
+    if ('orderId' in changed) {
+      // Values derived from the previous order do not apply to the new one. Going back to the saved
+      // order brings back its saved values.
+      const saved = changed.orderId && changed.orderId === editing?.orderId ? editing : undefined;
+      if (!daysEnteredManually.current) {
+        form.setFieldValue('benefitUsedDays', saved?.benefitUsedDays ?? undefined);
       }
-    } catch {
-      // 忽略或由用户手动测算时处理
-    } finally {
-      setIsCalculating(false);
+      if (amountFromSuggestion.current) {
+        form.setFieldValue('refundAmount', saved?.refundAmount ?? undefined);
+      }
+      setCalculationOrderId(changed.orderId);
     }
   };
+
+  // An update omits empty fields and the API then keeps the saved value, which belongs to the
+  // previous order.
+  const requiredAfterOrderChange = (
+    field: 'benefitUsedDays' | 'refundAmount',
+    errorMessage: string
+  ) => ({
+    validator: (_: unknown, value?: number | null) => {
+      const orderId = form.getFieldValue('orderId');
+      const keepsSavedValue = value == null && editing?.[field] != null;
+      return keepsSavedValue && orderId && orderId !== editing.orderId
+        ? Promise.reject(new Error(errorMessage))
+        : Promise.resolve();
+    },
+  });
 
   const closeModal = () => {
     setModalOpen(false);
     setEditing(null);
-    setCalculationPreview(null);
+    resetCalculation();
     form.resetFields();
   };
 
@@ -231,7 +269,6 @@ export function OrderRefundManagement() {
 
   const openEdit = (record: OrderRefund) => {
     setEditing(record);
-    setCalculationPreview(null);
     form.setFieldsValue({
       afterSaleCode: record.afterSaleCode,
       orderId: record.orderId ?? undefined,
@@ -245,14 +282,13 @@ export function OrderRefundManagement() {
       parentId: record.parentId ?? undefined,
       submittedAt: record.submittedAt ? dayjs(record.submittedAt) : undefined,
     });
-    if (record.orderId) {
-      void handleCalculateBenefit(record.orderId);
-    }
+    resetCalculation(record.orderId ?? undefined);
     setModalOpen(true);
   };
 
   const submit = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     const payload = buildPayload(values);
     if (!editing) return createMutation.mutate(payload);
     const update = { ...payload };
@@ -491,7 +527,12 @@ export function OrderRefundManagement() {
         onCancel={closeModal}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" requiredMark={false}>
+        <Form
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          onValuesChange={handleValuesChange}
+        >
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item
@@ -504,19 +545,28 @@ export function OrderRefundManagement() {
             </Col>
             <Col span={12}>
               <Form.Item name="orderId" label="关联订单">
-                <RefundOrderSelect
-                  initialOrder={editing?.order}
-                  onChange={(orderId) => {
-                    form.setFieldValue('orderId', orderId);
-                    if (orderId) {
-                      void handleCalculateBenefit(orderId);
-                    } else {
-                      setCalculationPreview(null);
-                    }
-                  }}
-                />
+                <RefundOrderSelect initialOrder={editing?.order} />
               </Form.Item>
             </Col>
+            {calculation.isError && (
+              <Col span={24}>
+                <Alert
+                  type="error"
+                  showIcon
+                  style={{ marginBottom: 16 }}
+                  message="权益测算失败，请重试或手动填写"
+                  action={
+                    <Button
+                      size="small"
+                      loading={calculation.isFetching}
+                      onClick={() => void calculation.refetch()}
+                    >
+                      重新测算
+                    </Button>
+                  }
+                />
+              </Col>
+            )}
             {calculationPreview && (
               <Col span={24}>
                 <Alert
@@ -562,6 +612,8 @@ export function OrderRefundManagement() {
                             benefitUsedDays: calculationPreview.effectiveUsedDays,
                             refundAmount: calculationPreview.suggestedRefundAmount,
                           });
+                          daysEnteredManually.current = false;
+                          amountFromSuggestion.current = true;
                           message.success('已应用智能核算天数与建议退款金额');
                         }}
                       >
@@ -573,7 +625,11 @@ export function OrderRefundManagement() {
               </Col>
             )}
             <Col span={8}>
-              <Form.Item name="refundAmount" label="退款金额（分）">
+              <Form.Item
+                name="refundAmount"
+                label="退款金额（分）"
+                rules={[requiredAfterOrderChange('refundAmount', '更换订单后，请重新填写退款金额')]}
+              >
                 <InputNumber min={0} precision={0} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
@@ -585,6 +641,9 @@ export function OrderRefundManagement() {
             <Col span={8}>
               <Form.Item
                 name="benefitUsedDays"
+                rules={[
+                  requiredAfterOrderChange('benefitUsedDays', '更换订单后，请填写天数或重新核算'),
+                ]}
                 label={
                   <Space size={4}>
                     <span>权益使用天数</span>
@@ -593,14 +652,13 @@ export function OrderRefundManagement() {
                         type="link"
                         size="small"
                         style={{ padding: 0, height: 'auto', fontSize: 12 }}
-                        loading={isCalculating}
+                        loading={calculation.isFetching}
                         onClick={() => {
-                          const currentOrderId = form.getFieldValue('orderId');
-                          if (!currentOrderId) {
+                          if (!calculationOrderId) {
                             message.warning('请先选择关联订单');
                             return;
                           }
-                          void handleCalculateBenefit(currentOrderId);
+                          void calculation.refetch();
                         }}
                       >
                         智能核算
